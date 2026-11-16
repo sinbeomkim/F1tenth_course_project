@@ -1,0 +1,7 @@
+# 테이프 맵핑 설정. lane_width_m은 인지 설정(lane_detection.yaml), lidar_x_m은 vehicle.yaml에서 launch가 넘긴다.
+/**:
+  ros__parameters:
+    min_hits: 3               # 이만큼 찍힌 칸만 테이프로 칠한다 (잡티 제거)
+    line_thickness_px: 2      # 칠할 선 두께 [칸]
+    save_period_s: 5.0
+    pose_max_age_s: 0.2       # 이보다 오래된 위치로는 칠하지 않는다

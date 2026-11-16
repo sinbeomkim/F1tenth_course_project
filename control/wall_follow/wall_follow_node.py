@@ -36,24 +36,24 @@ class WallFollow(Node):
         # LaserScan 메시지가 도착할 때 scan_callback()이 실행되어야 한다.
         self.scan_subscriber = self.create_subscription(
             LaserScan,
-            ________________,
-            ________________,
+            lidarscan_topic,
+            self.scan_callback,
             qos_profile_sensor_data
         )
 
         # Publisher는 계산한 조향각과 속도를 /drive로 발행한다.
         self.drive_publisher = self.create_publisher(
             AckermannDriveStamped,
-            ________________,
+            drive_topic,
             10
         )
 
         # PID 게인의 시작값이다.
         # Kp는 현재 오차, Ki는 누적 오차, Kd는 오차 변화량의 반영 비율이다.
         # 먼저 아래 값으로 주행한 뒤 각 게인을 바꾸며 차이를 관찰한다.
-        self.kp = 0.8
-        self.ki = 0.0
-        self.kd = 0.005
+        self.kp = 1.20
+        self.ki = 0.00
+        self.kd = 0.05
 
         # PID 계산에서 이전 제어 결과를 기억하기 위한 값이다.
         self.integral = 0.0     # 지금까지의 오차 누적값으로 I항 계산에 사용
@@ -74,7 +74,11 @@ class WallFollow(Node):
         self.lookahead_distance = 1.0  # 현재 자세로 전진한다고 가정할 예측 거리 [m]
 
         # 차량의 최대 조향각과 PID 항의 안전 제한값이다.
-        self.max_steering_angle = np.deg2rad(24.0)  # 허용할 최대 좌우 조향각 [rad]
+        # 실차(Traxxas Slash 4x4)는 f1tenth_stack/config/vesc.yaml의 서보 매핑
+        # servo = -1.2135 * angle + 0.5304 이 [0.15, 0.85]로 잘리므로 그 밖은
+        # 바퀴에 안 나온다. 서보 보정값을 바꾸면 아래 두 값도 다시 계산한다.
+        self.max_left_steering = 0.313   # (0.5304 - 0.15) / 1.2135 [rad]
+        self.max_right_steering = 0.263  # (0.85 - 0.5304) / 1.2135 [rad]
         self.integral_limit = 2.0                  # I항의 과도한 누적을 막는 제한값
         self.derivative_limit = 5.0                # 센서 노이즈로 인한 D항 급증 제한값
 
@@ -95,14 +99,15 @@ class WallFollow(Node):
             return self.range_max
 
         # 요청 각도가 LiDAR의 측정 범위 밖이면 해당 빔이 존재하지 않는다.
-        if angle < self.angle_min or angle > self.angle_max:
-            return self.range_max
-
+        #if angle < self.angle_min or angle > self.angle_max:
+        #    return self.range_max
+        angle = float(np.clip(angle, self.angle_min,self.angle_max))
+	
         # TODO 2: 요청 각도를 ranges 배열 인덱스로 변환하세요.
         # angle_min에서 요청 각도까지의 차이를 한 빔의 각도 간격으로 나눈다.
         index = int(round(
-            ________________________________
-        ))
+            (angle - self.angle_min) / self.angle_increment)
+            )
 
         # 반올림 오차가 있어도 배열 범위를 벗어나지 않게 제한한다.
         index = int(np.clip(index,0,len(range_data) - 1))
@@ -176,8 +181,8 @@ class WallFollow(Node):
         # 분자는 a를 벽 방향으로 투영한 값과 b의 차이이고,
         # 분모는 a의 수직 방향 성분이다.
         alpha = np.arctan2(
-            ________________________________,
-            ________________________________
+            a*np.cos(theta)-b,
+            a*np.sin(theta)
         )
 
         # 차량에서 벽까지의 현재 수직거리이다.
@@ -187,12 +192,12 @@ class WallFollow(Node):
         # 미래 벽 거리 = 현재 수직거리 + 예측거리 * sin(alpha)
         future_distance = (
             current_distance
-            + ________________________________
+            + self.lookahead_distance * np.sin(alpha)
         )
 
         # 오차가 양수면 벽이 목표보다 멀고, 음수면 목표보다 가깝다.
         error = float(
-            ________________________________
+            future_distance - dist
         )
         return error
 
@@ -210,7 +215,7 @@ class WallFollow(Node):
 
             # TODO 5: 단위 시간당 오차 변화량을 계산하세요.
             derivative = (
-                ________________________________
+                (error - self.prev_error) / dt
                 if dt > 1e-6
                 else 0.0
             )
@@ -222,7 +227,7 @@ class WallFollow(Node):
 
         # TODO 6: 오차를 시간에 대해 누적하세요.
         if dt > 0.0:
-            self.integral += ________________________________
+            self.integral += error*dt
             self.integral = float(np.clip(
                 self.integral,
                 -self.integral_limit,
@@ -231,14 +236,14 @@ class WallFollow(Node):
 
         # TODO 7: P항, I항, D항을 더해 조향각을 계산하세요.
         angle = (
-            ________________________________
+            self.kp * error + self.ki * self.integral + self.kd * derivative
         )
 
         # 차량이 낼 수 있는 좌우 최대 조향각으로 제한한다.
         angle = float(np.clip(
             angle,
-            -self.max_steering_angle,
-            self.max_steering_angle
+            -self.max_right_steering,
+            self.max_left_steering
         ))
 
         # 다음 PID 계산에서 사용할 현재 값을 저장한다.
@@ -308,13 +313,13 @@ class WallFollow(Node):
         # 정면 벽이 가깝거나 오차가 크면 감속한다.
         abs_error = abs(error)
         if self.front_distance < self.corner_front_distance:
-            velocity = __________
+            velocity = 1.0
         elif abs_error < 0.1:
-            velocity = __________
+            velocity = 2.0
         elif abs_error < 0.3:
-            velocity = __________
+            velocity = 1.5
         else:
-            velocity = __________
+            velocity = 1.0
 
         self.pid_control(error, velocity)
 

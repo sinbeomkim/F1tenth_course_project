@@ -1,0 +1,19 @@
+# 판단(drive_selector) 설정. 규칙은 f1_planning/drive_selector_node.py 맨 위 설명에 있다.
+/**:
+  ros__parameters:
+    # 카메라 구간을 어떻게 달릴지. guard: 레이스라인 + 벗어날 때만 카메라, section: 구간 전체를 카메라.
+    # 레이스라인이 없으면 guard도 구간 전체를 카메라에 맡긴다.
+    camera_mode: guard
+    guard_enter_m: 0.15       # 가정값: 차선 폭 0.90, 차폭 0.31이면 양옆 여유 약 0.30의 절반
+    guard_exit_m: 0.05
+    lane_timeout_s: 0.5       # 차선 중앙선이 이보다 오래 없으면 차선을 놓친 것
+    cmd_timeout_s: 0.2        # 제어 명령이 이보다 오래 없으면 그 제어기는 꺼진 것
+
+    # 카메라 구간 판단 (라이다로 차 옆 벽을 본다)
+    wall_near_m: 0.20         # 이보다 가까운 옆 점은 자기 차체로 보고 뺀다
+    wall_far_m: 1.00          # 이 안에 점이 있으면 그쪽에 파이프가 있다. 가정값: 통로 폭의 절반보다 커야 한다
+    wall_along_m: 0.50        # 차 옆으로 볼 앞뒤 범위
+    wall_min_points: 3
+    switch_hold_s: 0.2        # 바꾸고 싶은 상태가 이만큼 이어져야 구간을 바꾼다
+
+    rate_hz: 50.0

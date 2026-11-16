@@ -1,0 +1,7 @@
+# 제어(lane_follow) 설정. 차량 상수(wheelbase_m)는 bringup/f1_bringup/config/vehicle.yaml에서 온다.
+/**:
+  ros__parameters:
+    lookahead_m: 0.90         # 목표점 거리. 인지의 view_min_m~view_max_m 안이어야 한다. 흔들리면 늘리고, 커브 안쪽을 덜 물면 줄인다
+    speed_mps: 1.7            # 카메라가 운전할 때 속도. 실차는 이보다 느리면 모터가 덜컹거렸다
+    lost_timeout_s: 0.5       # 중앙선이 이보다 오래 안 오면 명령을 멈춘다
+    rate_hz: 30.0

@@ -1,0 +1,30 @@
+# 제어(raceline_follow) 설정. 차량 상수는 bringup/f1_bringup/config/vehicle.yaml에서 온다.
+# 언제 명령을 멈추고 gap follow에 넘기는지는 f1_control/raceline_follow_node.py 맨 위 설명에 있다.
+/**:
+  ros__parameters:
+    raceline_csv: ''          # 레이스라인 CSV 절대 경로. race.launch.py 인자로 넘긴다
+    pose_point: lidar         # pose 토픽이 차의 어느 점인가. 실차 particle_filter = lidar, 시뮬 = cog (launch가 넘김)
+
+    speed_scale: 0.6          # 레이스라인 vx에 곱한다. 처음엔 낮게 두고 올린다
+    min_speed_mps: 1.7        # 실차는 이보다 느리면 모터가 덜컹거렸다
+    max_speed_mps: 4.0
+
+    lookahead_time_s: 0.35    # 목표점 거리 = 속도 x 이 시간, 아래 범위로 자른다. 흔들리면 늘린다
+    min_lookahead_m: 0.8
+    max_lookahead_m: 2.0
+
+    resample_step_m: 0.05     # 레이스라인을 이 간격으로 다시 찍는다
+    search_window_m: 3.0      # 가까운 점은 직전 위치 앞뒤 이 거리 안에서만 찾는다 (헤어핀 반대편으로 튀지 않게)
+
+    pose_timeout_s: 0.3       # 위치추정이 이보다 오래되면 멈춘다
+    max_offset_m: 0.5         # 레이스라인에서 이보다 멀면 위치추정을 못 믿는다
+    obstacle_margin_m: 0.10   # 장애물 띠 반폭 = 차폭/2 + 이 값. 레이스라인 계산의 width_opt보다 좁아야
+                              # 벽을 장애물로 보지 않는다 (docs/raceline.md 3장)
+    check_time_s: 1.0         # 경로 앞 확인 거리 = 속도 x 이 시간, 아래 범위로 자른다
+    min_check_m: 1.0
+    max_check_m: 3.0
+    min_obstacle_points: 3    # 띠 안 LiDAR 점이 이만큼 있어야 막힌 것으로 본다 (잡음 제거)
+    yield_hold_s: 1.0         # 띠가 비어도 이만큼은 gap follow에 맡긴다 (왔다 갔다 방지)
+
+    scan_max_range_m: 10.0
+    rate_hz: 40.0

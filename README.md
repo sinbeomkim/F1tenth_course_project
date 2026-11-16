@@ -1,197 +1,187 @@
-# F1TENTH Wall Follow & Follow the Gap
+# F1TENTH 최종 시연 주행 코드
 
-ROS 2 Humble과 Python으로 구현한 F1TENTH LiDAR 기반 반응형 주행 실습 코드입니다.
+> 문서 안내: **README** · [기여 규칙](CONTRIBUTING.md) · [보정](docs/calibration.md) · [맵과 레이스라인](docs/raceline.md) · [수업 원본 안내](docs/course_starter.md)
 
-- **Wall Follow**: 왼쪽 벽과 일정한 거리를 유지하도록 PID 제어
-- **Follow the Gap**: LiDAR에서 안전하게 주행할 수 있는 Gap을 찾아 주행
+ROS 2 Humble, Python. 2026 AI Boot Camp F1TENTH 최종 시연용 저장소다.
+수업 시작 코드(`wall_follow`, `gap_follow`)에 인지 · 판단 · 제어 · 로컬라이제이션을 더했다.
 
-최상위의 `wall_follow`와 `gap_follow`는 각각 독립된 ROS 2 패키지입니다.
-각 Python 파일의 TODO를 완성한 뒤 `colcon build`와 `ros2 run`으로
-실행합니다. 이 학생용 저장소에는 정답 코드가 포함되어 있지 않습니다.
+**시연 트랙**: 한 바퀴 루프. 약 1/4은 바닥 노란 테이프 차선(카메라 구간), 약 3/4은 덕트 파이프 벽과
+박스 장애물(라이다 구간). 점수는 완주 20점(3바퀴) + 랩타임 순위 10점이라 **완주가 먼저**다.
 
-## 실습 환경
-
-- Ubuntu 22.04
-- ROS 2 Humble
-- Bash
-- Python 3
-- NumPy
-- `sensor_msgs`
-- `ackermann_msgs`
-- F1TENTH 시뮬레이터 또는 `/scan`을 발행하는 실제 LiDAR
-
-## 파일 구성
+## 1. 폴더
 
 ```text
-f1tenth_wall_gap_follow/
-├── wall_follow/
-│   ├── package.xml
-│   ├── CMakeLists.txt
-│   └── wall_follow_node.py       # Wall Follow 학생용 TODO 코드
-├── gap_follow/
-│   ├── package.xml
-│   ├── CMakeLists.txt
-│   └── reactive_node.py          # Follow the Gap 학생용 TODO 코드
-├── README.md
-└── LICENSE
+f1tenth_wall_gap_follow/          (colcon workspace의 src/ 안에 clone한다)
+├── perception/    인지   f1_perception    카메라로 노란 테이프 차선을 찾아 중앙선을 낸다
+├── planning/      판단   f1_planning      제어기 셋 중 지금 쓸 명령을 골라 /drive로 보낸다
+├── control/       제어   gap_follow       LiDAR gap follow (수업 코드)
+│                         wall_follow      LiDAR 벽 따라가기 (수업 코드, 시연에는 안 씀)
+│                         f1_control       레이스라인 추종, 차선 추종 (Pure Pursuit)
+├── localization/  로컬   f1_localization  SLAM 맵 만들기, 위치추정 launch, 카메라 테이프를 맵에 그리기
+├── bringup/       실행   f1_bringup       전체 실행 launch 1개 + 차량 상수 vehicle.yaml
+├── resources/     맵(maps/)과 레이스라인(raceline/) 파일
+├── install_scripts/  Jetson 처음 설치 스크립트
+└── docs/          보정, 맵과 레이스라인 절차, 수업 원본 안내
 ```
 
-## ROS 토픽
+패키지 안은 모두 같은 모양이다: `<패키지>/<노드>.py`(위쪽 = ROS 없는 계산 함수, 아래쪽 = 노드),
+`config/<노드>.yaml`(튜닝 값), `test/`(ROS 없이 도는 테스트). 영역마다 README가 있다.
 
-| 토픽 | 메시지 타입 | 역할 |
-|---|---|---|
-| `/scan` | `sensor_msgs/msg/LaserScan` | LiDAR 거리 데이터 수신 |
-| `/drive` | `ackermann_msgs/msg/AckermannDriveStamped` | 조향각과 속도 명령 발행 |
-
-두 알고리즘은 동일한 `/scan`을 구독하고 동일한 `/drive`에 명령을 발행합니다.
-따라서 **Wall Follow와 Follow the Gap을 동시에 실행하면 안 됩니다.**
-
-## 저장소 내려받기
-
-```bash
-git clone https://github.com/2026-AI-Boot-Camp/f1tenth_wall_gap_follow.git
-cd f1tenth_wall_gap_follow
-```
-
-## ROS 2 환경 불러오기
-
-새로운 Bash 터미널을 열 때마다 다음 명령을 실행합니다.
-
-```bash
-source /opt/ros/humble/setup.bash
-```
-
-ROS 2 환경을 자동으로 불러오고 싶다면 다음 한 줄을 `~/.bashrc`에 추가할 수 있습니다.
-
-```bash
-echo 'source /opt/ros/humble/setup.bash' >> ~/.bashrc
-source ~/.bashrc
-```
-
-## ROS 2 패키지 빌드
-
-저장소 루트에서 두 패키지를 빌드합니다.
-
-```bash
-cd ~/f1tenth_wall_gap_follow
-source /opt/ros/humble/setup.bash
-
-colcon build --symlink-install --packages-select wall_follow gap_follow
-source install/setup.bash
-```
-
-새 터미널을 열 때마다 ROS 2와 이 저장소의 overlay를 다시 불러옵니다.
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/f1tenth_wall_gap_follow/install/setup.bash
-```
-
-## 시뮬레이터 실행
-
-제어 코드를 실행하기 전에 별도의 Bash 터미널에서 F1TENTH 시뮬레이터를
-먼저 실행해야 합니다. 시뮬레이터 workspace 경로로 이동한 뒤 다음 순서로
-실행합니다.
-
-```bash
-cd <SIM_WS_PATH>
-source /opt/ros/humble/setup.bash
-source install_humble/setup.bash
-
-export PYTHONPATH=<F1TENTH_GYM_PATH>:$PYTHONPATH
-export NUMBA_CACHE_DIR=/tmp/f110_numba_cache
-export ROS_LOG_DIR=/tmp/f1tenth_ros_logs
-
-ros2 launch f1tenth_gym_ros gym_bridge_launch.py
-```
-
-`<SIM_WS_PATH>`와 `<F1TENTH_GYM_PATH>`는 제공받은 시뮬레이터 설치 경로로
-바꿔야 합니다.
-
-시뮬레이터 실행 후 다음 명령으로 필요한 토픽을 확인할 수 있습니다.
-
-```bash
-source /opt/ros/humble/setup.bash
-ros2 topic list
-ros2 topic hz /scan
-```
-
-## Wall Follow 실행
-
-`wall_follow_node.py`의 TODO를 완성한 뒤 시뮬레이터와 다른 Bash
-터미널에서 실행합니다.
-
-```bash
-cd f1tenth_wall_gap_follow
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-ros2 run wall_follow wall_follow_node.py
-```
-
-Wall Follow는 LiDAR의 왼쪽 방향 거리값으로 벽까지의 거리 오차를 계산하고,
-PID 제어를 이용해 조향각을 결정합니다.
-
-## Follow the Gap 실행
-
-`reactive_node.py`의 TODO를 완성합니다. Wall Follow가 실행 중이면 먼저
-해당 터미널에서 `Ctrl+C`로 종료합니다.
-
-```bash
-cd f1tenth_wall_gap_follow
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-ros2 run gap_follow reactive_node.py
-```
-
-Follow the Gap은 다음 순서로 동작합니다.
-
-1. 전방 LiDAR 데이터 전처리
-2. 가장 가까운 장애물 탐색
-3. 장애물 주변 Safety Bubble 제거
-4. 가장 긴 Gap 탐색
-5. Gap 안의 목표점 선택
-6. 조향각과 속도 결정
-7. `/drive` 발행
-
-## GL-310 LiDAR 기준 설정
-
-본 실습에서 사용하는 GL-310 기준 LiDAR 설정은 다음과 같습니다.
-
-| 항목 | 값 |
-|---|---:|
-| 수평 시야각 | 180° |
-| 측정점 개수 | 1000 |
-| 각도 간격 | 약 0.18018° |
-| 측정 범위 | 0.06–10m |
-| 스캔 주파수 | 40Hz |
-
-실제 `/scan` 정보는 다음 명령으로 확인할 수 있습니다.
-
-```bash
-ros2 topic echo /scan --once --field angle_min
-ros2 topic echo /scan --once --field angle_max
-ros2 topic echo /scan --once --field angle_increment
-ros2 topic echo /scan --once --field range_min
-ros2 topic echo /scan --once --field range_max
-ros2 topic hz /scan
-```
-
-정상적인 예상값은 다음과 같습니다.
+## 2. 데이터 흐름
 
 ```text
-angle_min       ≈ -1.570796 rad
-angle_max       ≈  1.570796 rad
-angle_increment ≈  0.003144737 rad
-range_min       =  0.06 m
-range_max       = 10.0 m
-scan rate       ≈ 40 Hz
+카메라 ─▶ [인지] lane_detection ─ /perception/lane_center ─┬─▶ [제어] lane_follow ───── /control/lane_drive ─────┐
+LiDAR /scan ─────────────────────────────────────────────┼─▶ [제어] gap_follow ────── /control/gap_drive ──────┤
+[로컬] particle_filter ─ /pf/pose/odom ──────────────────┼─▶ [제어] raceline_follow ── /control/raceline_drive ─┤
+                                                         │                                                     ▼
+                                    /scan + lane_center ─┴──────────────▶ [판단] drive_selector ─▶ /drive ─▶ 차
+                                                                                                (실차: ackermann_mux → VESC)
 ```
 
-## 종료 방법
+| 토픽 | 타입 | 내는 노드 | 뜻 |
+| --- | --- | --- | --- |
+| `/perception/lane_center` | `nav_msgs/Path` | lane_detection | 차선 중앙선 (base_link 기준). 차선을 찾았을 때만 |
+| `/pf/pose/odom` | `nav_msgs/Odometry` | particle_filter | 맵 좌표 차 위치 (LiDAR 위치 기준). 시뮬은 `/ego_racecar/odom` |
+| `/control/gap_drive` | `ackermann_msgs/AckermannDriveStamped` | reactive_node | gap follow 명령 (launch가 `/drive`를 바꿔 연결) |
+| `/control/raceline_drive` | 〃 | raceline_follow | 레이스라인 명령. 쓸 수 없으면 안 낸다 |
+| `/control/lane_drive` | 〃 | lane_follow | 차선 추종 명령. 차선이 보일 때만 |
+| `/drive` | 〃 | drive_selector | 최종 명령 |
+| `/planning/drive_mode` | `std_msgs/String` | drive_selector | 지금 쓰는 명령: gap / raceline / lane / stop |
+| `/control/raceline_status` | `std_msgs/String` | raceline_follow | active / blocked / off_line / pose_stale … |
 
-실행 중인 노드는 해당 터미널에서 `Ctrl+C`를 눌러 종료합니다.
+이 표의 토픽이 **영역 사이의 약속**이다. 바꾸려면 이 표와 받는 쪽 코드를 같은 PR에서 고친다.
 
-## 라이선스와 출처
+## 3. 누가 운전하나 (판단 규칙)
 
-이 교육 자료는 MIT License로 배포된 F1TENTH Lab 3 및 Lab 4 템플릿을
-기반으로 수정했습니다. 자세한 내용은 [LICENSE](LICENSE)를 확인하세요.
+| 상황 | 쓰는 명령 |
+| --- | --- |
+| 라이다 구간 | 레이스라인 → 쓸 수 없으면 gap follow → 둘 다 없으면 정지 |
+| 카메라 구간, `camera_mode: guard` | 레이스라인. 차선 중앙에서 0.15 m 넘게 벗어나면 차선 추종, 0.05 m 안으로 돌아오면 다시 레이스라인 |
+| 카메라 구간, 레이스라인이 없거나 `camera_mode: section` | 차선 추종. 차선도 없으면 정지 (벽 없는 곳에서 gap follow는 빈 공간으로 간다) |
+
+레이스라인을 쓸 수 없는 때: 위치추정이 끊김, 레이스라인에서 0.5 m 넘게 벗어남, 경로 앞에 장애물.
+카메라 구간 판단: 차 양옆 1 m 안에 벽이 없고 차선이 보이면 들어가고, 양옆에 벽이 다시 보이면 나온다.
+자세한 규칙은 `planning/f1_planning/f1_planning/drive_selector_node.py` 맨 위.
+
+## 4. 설치와 빌드
+
+```bash
+mkdir -p ~/wall_follow/src && cd ~/wall_follow/src
+git clone https://github.com/sinbeomkim/F1tenth_course_project.git f1tenth_wall_gap_follow
+cd ~/wall_follow
+source /opt/ros/humble/setup.bash          # zsh면 setup.zsh
+colcon build --symlink-install
+source install/setup.bash                  # 새 터미널마다
+```
+
+- 위치추정(`particle_filter`)과 차량 드라이버(`f1tenth_stack`, VESC, `ackermann_mux`)는 F1TENTH 공식 스택(`~/f1tenth_ws`)에 있다.
+  그 워크스페이스도 `source` 해야 한다.
+- 시뮬레이터는 `~/f1sim_C`(f1tenth_gym_ros). 엔진(`cpp_backend.cpp`)을 고치면 `cd ~/f1sim_C && python3 setup.py build_ext --inplace`
+  후 시뮬을 다시 켜야 반영된다.
+- Jetson 처음 설치: `bash install_scripts/jetson_setup.sh` (Jetson에서만 돈다).
+
+## 5. 실행
+
+**시뮬레이터**
+
+```bash
+ros2 launch f1tenth_gym_ros gym_bridge_launch.py                           # 터미널 1
+ros2 launch f1_bringup race.launch.py mode:=sim                            # 터미널 2: gap follow만
+ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/track.csv   # 레이스라인까지
+```
+
+**실차**
+
+```bash
+ros2 launch f1tenth_stack bringup_launch.py                                 # 1. 차량 드라이버, LiDAR, 조이스틱
+ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml   # 2. 위치추정 (RViz에서 2D Pose Estimate)
+ros2 launch f1_bringup race.launch.py mode:=car \
+    raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true      # 3. 주행
+```
+
+`race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 바닥 보정 전에는 false),
+`camera_mode`(guard|section), `image_topic`(기본 `/camera/image_raw`).
+지금 누가 운전하는지는 `ros2 topic echo /planning/drive_mode`로 본다.
+
+수업 코드만 따로 돌릴 때는 예전처럼 `ros2 run gap_follow reactive_node.py` (바로 `/drive`로 낸다).
+
+## 6. 시연 준비 순서
+
+1. 조향 보정 → [docs/calibration.md](docs/calibration.md) 1장
+2. 카메라 장착, 바닥 보정, 노란색(HSV) 범위 → 같은 문서 2~3장
+3. 맵 만들기: SLAM → 카메라 테이프 그리기 → [docs/raceline.md](docs/raceline.md) 1~2장
+4. 레이스라인 계산 (`~/Raceline-Optimization`) → 같은 문서 3장
+5. 시뮬에서 확인 → 실차 저속(`speed_scale` 낮게) → 속도 올리기
+
+## 7. 테스트
+
+```bash
+cd ~/wall_follow
+colcon test --packages-select f1_perception f1_planning f1_control f1_localization
+colcon test-result --verbose
+python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   # gap follow를 고쳤을 때 (시뮬 회귀)
+```
+
+`colcon test`가 `No module named '_pytest.scope'`로 실패하는 PC는 `~/.local`의 pytest 플러그인 충돌이다.
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 colcon test ...`로 돌린다.
+
+## 8. 담당
+
+| 영역 | 폴더 | 담당 | 지금 할 일 |
+| --- | --- | --- | --- |
+| 인지 | `perception/` | 조예은 | 카메라 장착 후 바닥 보정, HSV 범위, 필요하면 YOLO-seg로 `yellow_mask` 교체 |
+| 판단 | `planning/` | 김신범 | 시연장에서 `wall_far_m`, guard 기준값 확인 |
+| 제어 | `control/` | 김나원 | 조향 보정 반영, 레이스라인 속도 튜닝, gap follow 시뮬 확인 |
+| 로컬라이제이션 | `localization/` | 김민재 | SLAM 맵, 테이프 맵, particle filter 튜닝, 카메라 구간에서 위치 유지 확인 |
+| 실행·차량, 문서, 설정 | `bringup/`, `docs/`, `install_scripts/` | 김신범 | 차량 상수 실측, 실차 실행 순서 |
+
+각자 자기 영역 폴더만 고친다. 다른 영역 폴더나 2장 토픽 표를 바꿔야 하면 PR에 그 영역 담당을 적는다.
+`main`에는 김신범만 합친다 ([기여 규칙](CONTRIBUTING.md) 3장).
+
+## 9. 작업 시작하기 (브랜치 만들기)
+
+영역 브랜치를 미리 만들어 두지 않는다. **일 하나마다 `main`에서 브랜치를 새로 만들고, 합쳐지면 지운다.**
+브랜치 이름은 `<영역>/<무엇을>`이다 (예: `perception/hsv-range`, `control/steer-limit`). 규칙은 [기여 규칙](CONTRIBUTING.md) 1장.
+
+**처음 한 번**
+
+```bash
+git config --global user.name "이름"                  # 커밋에 남을 이름
+git config --global user.email "GitHub에 등록한 이메일"
+mkdir -p ~/wall_follow/src && cd ~/wall_follow/src
+git clone https://github.com/sinbeomkim/F1tenth_course_project.git f1tenth_wall_gap_follow    # 그다음 4장 빌드
+```
+
+Private 저장소라 GitHub 초대를 수락해야 clone·push가 된다. push할 때 GitHub는 비밀번호를 받지 않는다.
+SSH 키를 GitHub에 등록했으면 `git@github.com:sinbeomkim/F1tenth_course_project.git` 주소로 clone하고,
+HTTPS 주소를 쓸 때는 비밀번호 칸에 Personal access token을 넣는다.
+
+**일 하나 할 때마다**
+
+```bash
+cd ~/wall_follow/src/f1tenth_wall_gap_follow
+git switch main && git pull                          # 1. 최신 main에서 출발
+git switch -c perception/hsv-range                   # 2. 내 브랜치 만들기 (처음 한 번만 -c)
+# ... 고치고, 빌드하고, 테스트 (4장, 7장) ...
+git add <고친 파일> && git commit -m "perception: widen yellow HSV range for lobby lights"   # 3. 커밋 (여러 번 해도 된다)
+git push -u origin perception/hsv-range              # 4. GitHub에 올리기 (두 번째부터는 git push)
+```
+
+5. GitHub 저장소 페이지에 뜨는 **Compare & pull request**를 눌러 PR을 연다 (base: `main`). 템플릿 칸을 채운다.
+6. 김신범이 확인하고 **Squash and merge** 한다. 고칠 점이 달리면 같은 브랜치에서 고쳐 다시 `git push` 하면 PR에 붙는다.
+7. 합쳐지면 정리한다: `git switch main && git pull && git branch -D perception/hsv-range`
+   (squash merge라서 git은 이 브랜치를 "안 합쳐짐"으로 본다. 그래서 `-d`가 아니라 `-D`다. GitHub의 브랜치는 김신범이 merge할 때 지운다)
+
+PR을 열어 둔 사이에 `main`이 바뀌어 충돌이 나면: `git switch perception/hsv-range && git merge main` → 충돌 파일 고치기 → `git add` → `git commit` → `git push`.
+
+## 10. 현재 상태 (2026-11-14)
+
+- 확인함: 단위 테스트 24개. 가짜 입력으로 ROS 연결 점검(레이스라인 → 위치 끊김 시 gap follow → 카메라 구간에서 벗어나면 차선 추종 → 중앙 복귀 시 레이스라인, 테이프 맵 칠하기).
+- 확인 안 함: 실차, 카메라(아직 미장착), 실제 레이스라인 생성, 시연장 값(차선 폭, 통로 폭).
+- 알려진 문제: 시뮬 엔진에 동력계 설정이 들어간 뒤 gap follow 주행이 안 된다는 보고가 있다 (10월 초 튜닝은 그 전 엔진 기준). 제어 담당 확인 필요.
+
+## 11. 라이선스와 출처
+
+수업 시작 코드는 MIT License로 배포된 F1TENTH Lab 3, Lab 4 템플릿을 기반으로 2026 AI Boot Camp가 수정한 것이다.
+자세한 내용은 [LICENSE](LICENSE). 레이스라인 계산 도구(TUMFTM global_racetrajectory_optimization, CL2-UWaterloo
+Raceline-Optimization)는 이 저장소에 포함하지 않는다.
