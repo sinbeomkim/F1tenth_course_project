@@ -17,7 +17,7 @@ f1tenth_wall_gap_follow/          (colcon workspace의 src/ 안에 clone한다)
 ├── control/       제어   gap_follow       LiDAR gap follow (수업 코드)
 │                         wall_follow      LiDAR 벽 따라가기 (수업 코드, 시연에는 안 씀)
 │                         f1_control       레이스라인 추종, 차선 추종 (Pure Pursuit)
-├── localization/  로컬   f1_localization  SLAM 맵 만들기, 위치추정 launch, 카메라 테이프를 맵에 그리기
+├── localization/  로컬   f1_localization  라이다 SLAM 맵, 위치추정 launch, 카메라 테이프를 맵에 옮기기(extrinsic)
 ├── bringup/       실행   f1_bringup       전체 실행 launch 1개 + 차량 상수 vehicle.yaml
 ├── resources/     맵(maps/)과 레이스라인(raceline/) 파일
 ├── install_scripts/  Jetson 처음 설치 스크립트
@@ -99,7 +99,7 @@ ros2 launch f1_bringup race.launch.py mode:=car \
     raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true      # 3. 주행
 ```
 
-`race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 바닥 보정 전에는 false),
+`race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 카메라 보정 전에는 false),
 `camera_mode`(guard|section), `image_topic`(기본 `/camera/image_raw`).
 지금 누가 운전하는지는 `ros2 topic echo /planning/drive_mode`로 본다.
 
@@ -108,8 +108,8 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 ## 6. 시연 준비 순서
 
 1. 조향 보정 → [docs/calibration.md](docs/calibration.md) 1장
-2. 카메라 장착, 바닥 보정, 노란색(HSV) 범위 → 같은 문서 2~3장
-3. 맵 만들기: SLAM → 카메라 테이프 그리기 → [docs/raceline.md](docs/raceline.md) 1~2장
+2. 카메라 장착, 내부값·extrinsic 보정, 노란색(HSV) 범위 → 같은 문서 2~3장
+3. 맵 만들기: 라이다 SLAM 맵 → 카메라 테이프를 extrinsic으로 맵에 옮기기 → [docs/raceline.md](docs/raceline.md) 1~2장
 4. 레이스라인 계산 (`~/Raceline-Optimization`) → 같은 문서 3장
 5. 시뮬에서 확인 → 실차 저속(`speed_scale` 낮게) → 속도 올리기
 
@@ -129,7 +129,7 @@ python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   
 
 | 영역 | 폴더 | 담당 | 지금 할 일 |
 | --- | --- | --- | --- |
-| 인지 | `perception/` | 조예은 | 카메라 장착 후 바닥 보정, HSV 범위, 필요하면 YOLO-seg로 `yellow_mask` 교체 |
+| 인지 | `perception/` | 조예은 | 카메라 장착, 내부값·extrinsic 보정, `lane_detection` 투영을 호모그래피 → extrinsic으로 바꾸기, HSV 범위, 필요하면 YOLO-seg로 `yellow_mask` 교체 |
 | 판단 | `planning/` | 김신범 | 시연장에서 `wall_far_m`, guard 기준값 확인 |
 | 제어 | `control/` | 김나원 | 조향 보정 반영, 레이스라인 속도 튜닝, gap follow 시뮬 확인 |
 | 로컬라이제이션 | `localization/` | 김민재 | SLAM 맵, 테이프 맵, particle filter 튜닝, 카메라 구간에서 위치 유지 확인 |

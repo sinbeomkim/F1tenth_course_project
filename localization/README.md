@@ -4,7 +4,7 @@
 
 | 패키지 | 노드 / launch | 하는 일 |
 | --- | --- | --- |
-| `f1_localization` | `mapping.launch.py` | SLAM(slam_toolbox)으로 맵 만들기. `tape_map:=맵.yaml`을 주면 대신 테이프 그리기 |
+| `f1_localization` | `mapping.launch.py` | SLAM(slam_toolbox)으로 맵 만들기. `tape_map:=맵.yaml`을 주면 대신 카메라 테이프를 그 맵에 옮긴다 |
 | | `tape_mapping_node` | 인지가 낸 차선 양옆을 `/pf/pose/odom` 위치로 맵 좌표에 옮겨 맵 이미지에 벽으로 칠한다 (레이스라인 계산용 맵) |
 | | `localize.launch.py` | 저장한 맵 + particle filter(`~/f1tenth_ws`의 `particle_filter`) |
 

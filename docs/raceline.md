@@ -3,8 +3,8 @@
 > 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · [보정](calibration.md) · **맵과 레이스라인**
 
 ```text
-1. SLAM 맵 (라이다)          → resources/maps/track.yaml      위치추정용 원본
-2. 테이프 그리기 (카메라)    → resources/maps/track_tape.yaml  카메라 구간 경계를 벽으로 칠한 맵
+1. 라이다 SLAM 맵            → resources/maps/track.yaml      위치추정용 원본
+2. 카메라 테이프 → 맵        → resources/maps/track_tape.yaml  카메라 extrinsic + 위치추정으로 테이프를 맵에 자동으로 옮긴 맵
 3. 레이스라인 계산 (PC)      → resources/raceline/track.csv    ~/Raceline-Optimization (TUM 도구)
 4. 주행                      race.launch.py raceline_csv:=.../track.csv
 ```
@@ -12,7 +12,7 @@
 레이스라인 **계산**은 TUM 도구가 한다(이 저장소에 없다). 이 저장소는 맵을 만들고(1~2), 계산된 CSV를
 따라가는 노드(`f1_control/raceline_follow_node`)만 있다.
 
-## 1. SLAM 맵
+## 1. 라이다 SLAM 맵
 
 카메라 구간은 벽이 없어 이 맵에 경계가 안 찍힌다. 그래도 한 바퀴 전체를 돈다 (루프가 닫혀야 한다).
 
@@ -26,9 +26,16 @@ ros2 run nav2_map_server map_saver_cli -f ~/wall_follow/src/f1tenth_wall_gap_fol
 
 맵 이미지에 사람이나 잡동사니가 찍혔으면 GIMP로 지운다. 이 원본 맵이 위치추정 기준이다.
 
-## 2. 테이프 그리기
+## 2. 카메라 테이프를 맵에 옮기기 (자동)
 
-인지가 찾은 차선 양옆을 맵 위에 벽으로 칠한다. 카메라 바닥 보정([calibration.md](calibration.md) 2장)이 먼저다.
+손으로 그리지 않는다. 좌표가 이렇게 이어진다:
+
+```text
+카메라 픽셀 ─[내부값 + extrinsic]─▶ 차 기준 바닥 좌표(base_link) ─[particle filter 위치]─▶ 라이다 맵 좌표
+             lane_detection_node    /perception/lane_center         tape_mapping_node: 차선 양옆을 벽으로 칠함
+```
+
+카메라 보정(내부값 + extrinsic, [calibration.md](calibration.md) 2장)과 1장의 라이다 맵이 먼저다.
 
 ```bash
 ros2 launch f1tenth_stack bringup_launch.py
@@ -40,7 +47,9 @@ ros2 launch f1_localization mapping.launch.py tape_map:=<repo>/resources/maps/tr
 ```
 
 결과 `resources/maps/track_tape.pgm/.yaml`을 열어 카메라 구간의 두 테이프가 파이프 끝과 이어지는지 본다.
-끊긴 곳은 GIMP로 이어 그린다. **이 맵은 레이스라인 계산에만 쓴다.** 위치추정에 쓰면 라이다에 안 보이는
+끊긴 곳이 있으면 그 구간을 같은 방법으로 한 번 더 천천히 지나간다 (`tape_mapping.yaml`의 `min_hits`번 이상 찍힌 칸만 칠한다).
+테이프가 파이프에서 어긋나게 찍히면 extrinsic이나 위치추정이 틀린 것이다. 맵을 고치지 말고 보정부터 다시 한다.
+**이 맵은 레이스라인 계산에만 쓴다.** 위치추정에 쓰면 라이다에 안 보이는
 테이프 때문에 위치가 틀어진다.
 
 ## 3. 레이스라인 계산 (~/Raceline-Optimization)

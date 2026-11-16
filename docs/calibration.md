@@ -33,27 +33,55 @@ gain이 음수라 `servo_min` 쪽이 왼쪽이다.
    - 레이스라인 계산의 `curvlim = tan(min(δ_left, δ_right)) / 0.3302` ([raceline.md](raceline.md) 3장)
    - 우리 노드(`f1_control`)는 조향을 자르지 않으므로 고칠 것이 없다. VESC가 자른다.
 
-## 2. 카메라 바닥 보정
+## 2. 카메라 보정 (내부값 + extrinsic)
 
-인지(`lane_detection_node`)는 화면 픽셀을 바닥 좌표(base_link 기준 m)로 바꾸는 **호모그래피**를 쓴다.
-바닥 위 네 점의 픽셀 위치와 실제 위치만 알면 되고, 카메라 높이나 각도는 몰라도 된다.
+카메라가 찾은 테이프를 차 좌표에, 나아가 라이다 맵에 놓으려면 두 가지를 잰다.
+
+| 보정 | 무엇 | 다시 할 때 |
+| --- | --- | --- |
+| 내부값 (intrinsic) | 렌즈 초점거리·중심점·왜곡 (K, D) | 카메라·렌즈·해상도를 바꿀 때만 |
+| extrinsic | 카메라가 차에 달린 위치 x, y, z [m]와 각도 roll, pitch, yaw. 기준은 `base_link` (뒷바퀴 축 중심 바로 아래 바닥) | **카메라가 조금이라도 움직이면** |
+
+픽셀 → (내부값) 카메라 기준 광선 → (extrinsic) 차 기준 광선 → 바닥(z = 0)과 만나는 점이 테이프 위치다.
+LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrinsic으로 카메라와 LiDAR의 관계도 정해진다.
+이렇게 차 좌표로 놓은 테이프를 위치추정으로 라이다 맵에 옮긴다 ([raceline.md](raceline.md) 2장).
+
+> **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
+> 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
 
 1. **장착**: 카메라를 차 중앙에 단단히 고정한다. 높게 달고 아래로 기울여 차 앞 약 0.4~1.6 m 바닥이 화면 대부분을 차지하게 한다.
-   광각이어야 커브에서 양쪽 테이프가 같이 보인다. **카메라가 조금이라도 움직이면 이 보정을 다시 한다.**
-2. **바닥 표시**: 차 앞 바닥에 테이프로 사각형을 붙인다 (예: 앞 0.6~1.1 m, 좌우 ±0.25 m).
-   네 꼭짓점을 **뒷바퀴 축 중심 바로 아래 바닥**에서 줄자로 잰다. x = 앞, y = 왼쪽(+), 오른쪽(−) [m].
-3. **픽셀 읽기**: 카메라 프레임 하나를 저장한다.
+   광각이어야 커브에서 양쪽 테이프가 같이 보인다.
+2. **내부값**: 체커보드를 화면 구석구석, 여러 기울기로 보여 준다.
    ```bash
-   ros2 run image_view image_saver --ros-args -r image:=/camera/image_raw   # 없으면 sudo apt install ros-humble-image-view
+   sudo apt install ros-humble-camera-calibration
+   ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 \
+       --ros-args -r image:=/camera/image_raw        # --size = 안쪽 꼭짓점 수, --square = 칸 한 변 [m]
    ```
-   GIMP 등에서 꼭짓점에 커서를 올려 픽셀 좌표(u = 오른쪽으로, v = 아래로)를 읽는다.
-4. **입력**: `perception/f1_perception/config/lane_detection.yaml`
-   ```yaml
-   calib_pixels: [u1, v1, u2, v2, u3, v3, u4, v4]
-   calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
-   ```
-5. **확인**: 차 앞에 테이프 두 줄을 차선 폭만큼 떨어뜨려 직선으로 놓고 차를 가운데 둔다.
+   CALIBRATE → SAVE 하면 `/tmp/calibrationdata.tar.gz` 안에 `ost.yaml`이 생긴다.
+   `perception/f1_perception/config/camera_info.yaml`로 복사한다.
+3. **extrinsic**:
+   - 차 앞 바닥에 테이프로 점을 4개 이상 붙인다 (예: 앞 0.6~1.1 m, 좌우 ±0.25 m 사각형의 꼭짓점). 앞뒤·좌우로 넓게 퍼뜨린다.
+   - 각 점을 **뒷바퀴 축 중심 바로 아래 바닥**에서 줄자로 잰다. x = 앞, y = 왼쪽(+), 오른쪽(−), z = 0 [m].
+   - 카메라 프레임 하나를 저장하고 각 점의 픽셀 좌표(u = 오른쪽으로, v = 아래로)를 읽는다.
+     ```bash
+     ros2 run image_view image_saver --ros-args -r image:=/camera/image_raw   # 없으면 sudo apt install ros-humble-image-view
+     ```
+   - 바닥 점, 픽셀, 내부값으로 `cv2.solvePnP`를 풀어 카메라 자세를 구하고 x, y, z, roll, pitch, yaw로 바꾼다.
+     `TODO(인지)`: 이 계산을 `f1_perception`에 도구로 넣는다.
+   - 결과는 차량 상수라 `bringup/f1_bringup/config/vehicle.yaml`에 적는다 ([기여 규칙](../CONTRIBUTING.md) 5장).
+     줄자로 잰 카메라 높이와 계산한 z가 1~2 cm 안에서 맞는지 본다.
+4. **확인**: 차 앞에 테이프 두 줄을 차선 폭만큼 떨어뜨려 직선으로 놓고 차를 가운데 둔다.
    `ros2 topic echo /perception/lane_center`의 y가 0 근처인지, 차를 옆으로 10 cm 옮기면 y가 0.1 근처로 바뀌는지 본다.
+
+**임시: 호모그래피 (지금 코드)**. 3번에서 잰 바닥 점 네 개와 픽셀을 그대로 쓴다.
+`perception/f1_perception/config/lane_detection.yaml`:
+
+```yaml
+calib_pixels: [u1, v1, u2, v2, u3, v3, u4, v4]
+calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
+```
+
+호모그래피는 평평한 바닥에서만 맞고, 카메라가 움직이면 네 점을 다시 재야 한다.
 
 ## 3. 노란색 범위 (HSV)
 
