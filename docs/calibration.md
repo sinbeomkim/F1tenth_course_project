@@ -17,6 +17,18 @@ servo는 [servo_min, servo_max]로 잘린다
 최대 조향이 왼쪽 0.313 rad, 오른쪽 0.263 rad로 좌우가 다르고, 직진도 보장되지 않는다.
 gain이 음수라 `servo_min` 쪽이 왼쪽이다.
 
+**빌드 없이 시험하기**: 설치본을 복사해 고치고, 그 파일로 드라이버를 띄운다. 값을 바꿀 때마다 `f110`을 껐다 켠다.
+
+```bash
+cp ~/f1tenth_ws/install/f1tenth_stack/share/f1tenth_stack/config/vesc.yaml ~/vesc_cal.yaml
+f110 vesc_config:=$HOME/vesc_cal.yaml                                   # 터미널 1
+ros2 topic pub -r 20 /drive ackermann_msgs/msg/AckermannDriveStamped \
+    "{drive: {steering_angle: 0.0, speed: 0.0}}"                        # 터미널 2. 조이스틱 RB를 누르고 있는 동안만 적용
+```
+
+끝나면 `~/vesc_cal.yaml`을 `~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml`로 복사하고
+`colcon build --packages-select f1tenth_stack`. Jetson의 `vesc.yaml`은 이 저장소에 없으므로 네 값을 아래 5번 파일들과 PR에 꼭 남긴다.
+
 **순서** (차를 받침대에 올리거나 넓은 곳에서 저속으로)
 
 1. **직진**: 조향 0으로 천천히 직진시키며 한쪽으로 흐르면 `steering_angle_to_servo_offset`을 0.005씩 고친다.

@@ -78,6 +78,8 @@ source install/setup.bash                  # 새 터미널마다
   그 워크스페이스도 `source` 해야 한다.
 - 시뮬레이터는 `~/f1sim_C`(f1tenth_gym_ros). 엔진(`cpp_backend.cpp`)을 고치면 `cd ~/f1sim_C && python3 setup.py build_ext --inplace`
   후 시뮬을 다시 켜야 반영된다.
+- 엔진의 바퀴 반지름 `R_WHEEL`은 **0.0525 m**로 둔다 (실차 바퀴 지름 10.5 cm, 2026-11-17). 수업 슬라이드 값 0.01이면
+  최고 속도가 약 3 m/s로 묶여 실차와 다르게 달린다.
 - Jetson 처음 설치: `bash install_scripts/jetson_setup.sh` (Jetson에서만 돈다).
 
 ## 5. 실행
@@ -90,14 +92,33 @@ ros2 launch f1_bringup race.launch.py mode:=sim                            # 터
 ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/track.csv   # 레이스라인까지
 ```
 
-**실차**
+**실차** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
 
 ```bash
-ros2 launch f1tenth_stack bringup_launch.py                                 # 1. 차량 드라이버, LiDAR, 조이스틱
-ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml   # 2. 위치추정 (RViz에서 2D Pose Estimate)
+# 터미널 1: 차량 드라이버 전체 (조이스틱, mux, VESC, odom, LiDAR, base_link→laser TF)
+f110
+
+# 터미널 2, 3은 먼저 환경을 불러온다
+source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
+
+# 터미널 2: 위치추정 (레이스라인을 쓸 때만. RViz에서 2D Pose Estimate)
+ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml
+
+# 터미널 3: 주행. 처음엔 gap follow만
+ros2 launch f1_bringup race.launch.py mode:=car
 ros2 launch f1_bringup race.launch.py mode:=car \
-    raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true      # 3. 주행
+    raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true     # 레이스라인 + 카메라까지
 ```
+
+**조이스틱**: **RB를 누르고 있는 동안만** 자율 명령(`/drive`)이 차에 간다. 떼면 선다. LB를 누르고 있으면 수동 주행이고,
+아무것도 안 누르면 정지다. 수동 주행만 할 때는 터미널 1(`f110`)만 띄운다.
+
+- `f110`은 Jetson `.bashrc`의 alias다: `cd ~/f1tenth_ws` → `source install/setup.bash` → `ros2 launch f1tenth_stack bringup_launch.py`.
+  실행 뒤 그 터미널의 현재 폴더가 `~/f1tenth_ws`로 바뀐다.
+- 설치본 설정을 쓰므로 `~/f1tenth_ws/src/.../vesc.yaml`을 고친 뒤에는 `colcon build --packages-select f1tenth_stack`을 해야 반영된다.
+  조향 보정 중에는 빌드 없이 `f110 vesc_config:=$HOME/vesc_cal.yaml`로 실험용 설정을 쓴다 ([docs/calibration.md](docs/calibration.md) 1장).
+- SSH 한 줄로 실행할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic f110'`. alias는 대화형 셸에서만 불러와진다.
+- 처음 주행 전에 `ros2 topic info /drive`의 Publisher count가 1(drive_selector)인지 본다. 2 이상이면 `/drive`를 내는 노드가 또 있다.
 
 `race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 카메라 보정 전에는 false),
 `camera_mode`(guard|section), `image_topic`(기본 `/camera/image_raw`).

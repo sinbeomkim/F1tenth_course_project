@@ -17,7 +17,7 @@
 카메라 구간은 벽이 없어 이 맵에 경계가 안 찍힌다. 그래도 한 바퀴 전체를 돈다 (루프가 닫혀야 한다).
 
 ```bash
-ros2 launch f1tenth_stack bringup_launch.py          # 차량, LiDAR, 조이스틱, odom
+f110                                                 # 차량, LiDAR, 조이스틱, odom (README 5장)
 ros2 launch f1_localization mapping.launch.py         # slam_toolbox
 rviz2                                                # Fixed Frame: map, Add → /map
 # 조이스틱으로 저속 한 바퀴. 맵이 다 닫히면:
@@ -38,7 +38,7 @@ ros2 run nav2_map_server map_saver_cli -f ~/wall_follow/src/f1tenth_wall_gap_fol
 카메라 보정(내부값 + extrinsic, [calibration.md](calibration.md) 2장)과 1장의 라이다 맵이 먼저다.
 
 ```bash
-ros2 launch f1tenth_stack bringup_launch.py
+f110
 ros2 launch f1_localization localize.launch.py map:=<repo>/resources/maps/track.yaml      # RViz 2D Pose Estimate
 ros2 run f1_perception lane_detection_node --ros-args \
     --params-file $(ros2 pkg prefix f1_perception)/share/f1_perception/config/lane_detection.yaml
