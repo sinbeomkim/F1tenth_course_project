@@ -17,7 +17,7 @@
 | 영역 | 고치는 곳 |
 | --- | --- |
 | `perception` | `perception/` |
-| `planning` | `planning/` |
+| `planning` | `planning/`, `resources/raceline/` |
 | `control` | `control/` |
 | `localization` | `localization/`, `resources/maps/` |
 | `bringup` | `bringup/`, 차량 상수 |

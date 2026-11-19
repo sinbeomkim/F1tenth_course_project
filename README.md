@@ -1,6 +1,6 @@
 # F1TENTH 최종 시연 주행 코드
 
-> 문서 안내: **README** · [기여 규칙](CONTRIBUTING.md) · [보정](docs/calibration.md) · [맵과 레이스라인](docs/raceline.md) · [수업 원본 안내](docs/course_starter.md)
+> 문서 안내: **README** · [기여 규칙](CONTRIBUTING.md) · [보정](docs/calibration.md) · [맵과 레이스라인](docs/raceline.md) · [계획](docs/plan.md) · [수업 원본 안내](docs/course_starter.md)
 
 ROS 2 Humble, Python. 2026 AI Boot Camp F1TENTH 최종 시연용 저장소다.
 수업 시작 코드(`wall_follow`, `gap_follow`)에 인지 · 판단 · 제어 · 로컬라이제이션을 더했다.
@@ -170,13 +170,18 @@ python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   
 
 ## 8. 담당
 
-| 영역 | 폴더 | 담당 | 지금 할 일 |
-| --- | --- | --- | --- |
-| 인지 | `perception/` | 조예은 | ① 카메라 드라이버로 `/flir_camera/image_raw` 확인 ② 우리 카메라로 내부값 다시 보정(`camera_info.yaml`, 지금은 수업 카메라 값) ③ extrinsic: 빠른 pitch·높이 추정 도구 → `solvePnP` 도구, 값은 `vehicle.yaml` ④ `lane_detection` 투영을 호모그래피 → 내부값 + extrinsic으로 바꾸기 ⑤ 중앙선 점을 "앞 X m"가 아니라 "거리 d m"로 고르기(급커브에서 중앙선이 X까지 안 닿음) ⑥ 시연장 조명에서 HSV 다시 맞추기, 필요하면 YOLO-seg로 `yellow_mask` 교체. 근거: IRCV 3주차, [docs/calibration.md](docs/calibration.md) 2장 |
-| 판단 | `planning/` | 김신범 | 시연장에서 `wall_far_m`, guard 기준값 확인 |
-| 제어 | `control/` | 김나원 | 조향 보정 반영, 레이스라인 속도 튜닝, gap follow 시뮬 확인 |
-| 로컬라이제이션 | `localization/` | 김민재 | SLAM 맵, 테이프 맵, particle filter 튜닝, 카메라 구간에서 위치 유지 확인 |
-| 실행·차량, 문서, 설정 | `bringup/`, `docs/`, `install_scripts/` | 김신범 | 차량 상수 실측, 실차 실행 순서 |
+| 맡은 일 | 고치는 곳 | 담당 |
+| --- | --- | --- |
+| 인지: 카메라 차선 검출 | `perception/` | 조예은 |
+| 판단: 주행 방식 선택, 레이스라인 계산 | `planning/`, `resources/raceline/` | 김신범 |
+| 제어: gap follow, 차선·레이스라인 추종 | `control/` | 김나원 |
+| 로컬라이제이션: SLAM 맵, 테이프 맵, particle filter | `localization/`, `resources/maps/` | 김민재 |
+| 실행·차량 상수, 문서, 설정 | `bringup/`, `docs/`, `install_scripts/` | 김신범 |
+| 조향·VESC 보정 | Jetson `vesc.yaml` | 김민재 |
+| 샤시 설계·3D 프린트·모터 장착 | 차량 | 김나원 |
+| 카메라–LiDAR 보정 (내부값, extrinsic) | `camera_info.yaml`, `vehicle.yaml` | 조예은, 김신범 |
+
+**할 일 순서와 끝 기준은 [docs/plan.md](docs/plan.md)에 있다.**
 
 각자 자기 영역 폴더만 고친다. 다른 영역 폴더나 2장 토픽 표를 바꿔야 하면 PR에 그 영역 담당을 적는다.
 `main`에는 김신범만 합친다 ([기여 규칙](CONTRIBUTING.md) 3장).
