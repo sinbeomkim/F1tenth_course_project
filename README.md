@@ -81,6 +81,10 @@ source install/setup.bash                  # 새 터미널마다
 - 엔진의 바퀴 반지름 `R_WHEEL`은 **0.0525 m**로 둔다 (실차 바퀴 지름 10.5 cm, 2026-11-17). 수업 슬라이드 값 0.01이면
   최고 속도가 약 3 m/s로 묶여 실차와 다르게 달린다.
 - Jetson 처음 설치: `bash install_scripts/jetson_setup.sh` (Jetson에서만 돈다).
+- **차마다 `ROS_DOMAIN_ID`를 다르게 둔다.** 같은 와이파이에서 번호가 같으면 다른 차의 토픽이 섞여서, 다른 팀의 `/drive`가
+  우리 차를 움직일 수 있다 (수업 `drive_node`가 `/drive` 발행자 수를 검사하는 이유). Jetson과 우리 노트북의 `~/.bashrc`에
+  같은 번호를 넣고 새 터미널을 연다: `export ROS_DOMAIN_ID=<번호>` (0~101). 우리 차 번호: `TODO(김신범)`, 다른 팀과 겹치지 않게 정한다.
+  노트북에서 `rviz2`로 차의 토픽을 볼 때도 이 번호가 같아야 한다.
 
 ## 5. 실행
 
@@ -98,13 +102,17 @@ ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/tra
 # 터미널 1: 차량 드라이버 전체 (조이스틱, mux, VESC, odom, LiDAR, base_link→laser TF)
 f110
 
-# 터미널 2, 3은 먼저 환경을 불러온다
+# 터미널 2~4는 먼저 환경을 불러온다
 source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
 
-# 터미널 2: 위치추정 (레이스라인을 쓸 때만. RViz에서 2D Pose Estimate)
+# 터미널 2: 카메라 (camera:=true로 달릴 때만). 시리얼은 카메라 라벨에 있다. 따옴표는 그대로 둔다
+ros2 launch spinnaker_camera_driver driver_node.launch.py camera_type:=blackfly_s serial:="'<카메라 시리얼>'"
+ros2 topic hz /flir_camera/image_raw       # 다른 터미널에서 영상이 나오는지 (약 37 Hz)
+
+# 터미널 3: 위치추정 (레이스라인을 쓸 때만. RViz에서 2D Pose Estimate)
 ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml
 
-# 터미널 3: 주행. 처음엔 gap follow만
+# 터미널 4: 주행. 처음엔 gap follow만
 ros2 launch f1_bringup race.launch.py mode:=car
 ros2 launch f1_bringup race.launch.py mode:=car \
     raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true     # 레이스라인 + 카메라까지
@@ -121,8 +129,22 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 - 처음 주행 전에 `ros2 topic info /drive`의 Publisher count가 1(drive_selector)인지 본다. 2 이상이면 `/drive`를 내는 노드가 또 있다.
 
 `race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 카메라 보정 전에는 false),
-`camera_mode`(guard|section), `image_topic`(기본 `/camera/image_raw`).
+`camera_mode`(guard|section), `image_topic`(기본 `/flir_camera/image_raw`).
 지금 누가 운전하는지는 `ros2 topic echo /planning/drive_mode`로 본다.
+
+**bag 녹화** (나중에 차 없이 다시 보고 튜닝하려고. 수업 IRCV 3주차 방식)
+
+```bash
+ros2 bag record -o ~/bags/<이름> \
+    --qos-profile-overrides-path ~/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/recording_qos.yaml \
+    /flir_camera/image_raw /flir_camera/camera_info /tf_static \
+    /scan /pf/pose/odom /drive /planning/drive_mode /perception/lane_center /sensors/core /sensors/imu/raw
+```
+
+- 출발 전 곧은 구간에서 두 테이프가 다 보이게 **3초 이상 세워 둔다** (카메라 pitch·높이 추정, 자이로 영점에 쓴다).
+- `/tf_static`, `camera_info`도 같이 녹화해야 나중에 어떤 장착값·내부값이었는지 안다.
+- 카메라 영상(1920×1200, 약 37 fps)이 들어가면 **1분에 약 5 GB**다. Jetson 남은 용량을 먼저 본다 (`df -h ~`).
+- 어떤 코드로 녹화했는지 알 수 있게 [기여 규칙](CONTRIBUTING.md) 6장의 `field/` 태그를 같이 적는다.
 
 수업 코드만 따로 돌릴 때는 예전처럼 `ros2 run gap_follow reactive_node.py` (바로 `/drive`로 낸다).
 
@@ -150,7 +172,7 @@ python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   
 
 | 영역 | 폴더 | 담당 | 지금 할 일 |
 | --- | --- | --- | --- |
-| 인지 | `perception/` | 조예은 | 카메라 장착, 내부값·extrinsic 보정, `lane_detection` 투영을 호모그래피 → extrinsic으로 바꾸기, HSV 범위, 필요하면 YOLO-seg로 `yellow_mask` 교체 |
+| 인지 | `perception/` | 조예은 | ① 카메라 드라이버로 `/flir_camera/image_raw` 확인 ② 우리 카메라로 내부값 다시 보정(`camera_info.yaml`, 지금은 수업 카메라 값) ③ extrinsic: 빠른 pitch·높이 추정 도구 → `solvePnP` 도구, 값은 `vehicle.yaml` ④ `lane_detection` 투영을 호모그래피 → 내부값 + extrinsic으로 바꾸기 ⑤ 중앙선 점을 "앞 X m"가 아니라 "거리 d m"로 고르기(급커브에서 중앙선이 X까지 안 닿음) ⑥ 시연장 조명에서 HSV 다시 맞추기, 필요하면 YOLO-seg로 `yellow_mask` 교체. 근거: IRCV 3주차, [docs/calibration.md](docs/calibration.md) 2장 |
 | 판단 | `planning/` | 김신범 | 시연장에서 `wall_far_m`, guard 기준값 확인 |
 | 제어 | `control/` | 김나원 | 조향 보정 반영, 레이스라인 속도 튜닝, gap follow 시뮬 확인 |
 | 로컬라이제이션 | `localization/` | 김민재 | SLAM 맵, 테이프 맵, particle filter 튜닝, 카메라 구간에서 위치 유지 확인 |

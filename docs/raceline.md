@@ -39,6 +39,7 @@ ros2 run nav2_map_server map_saver_cli -f ~/wall_follow/src/f1tenth_wall_gap_fol
 
 ```bash
 f110
+ros2 launch spinnaker_camera_driver driver_node.launch.py camera_type:=blackfly_s serial:="'<카메라 시리얼>'"   # 카메라
 ros2 launch f1_localization localize.launch.py map:=<repo>/resources/maps/track.yaml      # RViz 2D Pose Estimate
 ros2 run f1_perception lane_detection_node --ros-args \
     --params-file $(ros2 pkg prefix f1_perception)/share/f1_perception/config/lane_detection.yaml

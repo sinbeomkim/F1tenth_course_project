@@ -1,0 +1,14 @@
+# ros2 bag record --qos-profile-overrides-path 로 넘기는 구독 설정 (README 5장 bag 녹화).
+# 출처: 수업 실습 저장소 jhcho-53/HYU_AEL_3week (MIT) rosbag/recording_qos.yaml, IRCV 3주차.
+# 카메라 영상은 best effort로 받는다. 카메라가 reliable로 보내든 best effort로 보내든 받아진다.
+/flir_camera/image_raw:
+  history: keep_last
+  depth: 5
+  reliability: best_effort
+  durability: volatile
+# /tf_static은 처음에 한 번만 나오므로 transient_local로 받아야 녹화된다.
+/tf_static:
+  history: keep_last
+  depth: 100
+  reliability: reliable
+  durability: transient_local

@@ -1,0 +1,24 @@
+# 카메라 내부값(intrinsic). ROS camera_calibration 결과(ost.yaml) 형식 그대로다.
+# 출처: 수업 실습 저장소 jhcho-53/HYU_AEL_3week (MIT) examples/week3_bag/ost.yaml, IRCV 3주차.
+# FLIR Blackfly S (BFS-U3-23S3), 1920x1200, 수평 화각 약 85°.
+# 가정값: 수업 카메라 한 대의 값이다. 우리 차 카메라로 다시 보정해 덮어쓴다 (docs/calibration.md 2장).
+image_width: 1920
+image_height: 1200
+camera_name: blackfly_s
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1044.310885, 0.000000, 967.285496, 0.000000, 1040.725825, 592.034680, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [-0.326346, 0.114363, -0.000872, -0.000147, -0.019324]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.000000, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000, 0.000000, 1.000000]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1044.310885, 0.000000, 967.285496, 0.000000, 0.000000, 1040.725825, 592.034680, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]

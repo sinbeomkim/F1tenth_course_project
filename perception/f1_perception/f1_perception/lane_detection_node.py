@@ -2,7 +2,7 @@
 """
 인지: 카메라 영상에서 바닥의 노란 테이프 차선을 찾아 차선 중앙선을 발행한다.
 
-입력   /camera/image_raw             sensor_msgs/Image   카메라 (다른 이름이면 launch의 image_topic 인자)
+입력   /flir_camera/image_raw        sensor_msgs/Image   카메라 (FLIR Blackfly S, bayer_rggb8. 다른 이름이면 launch의 image_topic 인자)
 출력   /perception/lane_center       nav_msgs/Path       차선 중앙선. frame base_link, stamp = 영상 시각.
                                                          차선을 찾은 프레임에서만 발행한다.
 
@@ -119,11 +119,11 @@ def detect_center(bgr, homography, previous, p) -> np.poly1d:
 # =====================================================================
 
 PARAMS = {
-    'hsv_low': [18, 80, 80],
-    'hsv_high': [40, 255, 255],
+    'hsv_low': [18, 50, 120],      # 수업(IRCV 3주차) 실제 테이프 값
+    'hsv_high': [36, 255, 255],
     'calib_pixels': [0.0] * 8,
     'calib_ground': [0.0] * 8,
-    'lane_width_m': 0.90,
+    'lane_width_m': 0.80,
     'view_min_m': 0.35,
     'view_max_m': 1.60,
     'mask_stride_px': 4,
@@ -148,7 +148,7 @@ class LaneDetectionNode(Node):
         self.last_found_s = None
 
         self.pub_center = self.create_publisher(Path, '/perception/lane_center', 10)
-        self.create_subscription(Image, '/camera/image_raw', self.on_image, qos_profile_sensor_data)
+        self.create_subscription(Image, '/flir_camera/image_raw', self.on_image, qos_profile_sensor_data)
 
     def on_image(self, msg):
         now_s = self.get_clock().now().nanoseconds * 1e-9

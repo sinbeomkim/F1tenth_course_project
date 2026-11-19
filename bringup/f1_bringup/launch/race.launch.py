@@ -13,7 +13,7 @@
     raceline_csv  레이스라인 CSV 절대 경로. 비우면 레이스라인 없이 달린다 (gap follow + 카메라)
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     camera_mode   guard | section (판단 규칙, planning/f1_planning/config/drive_selector.yaml)
-    image_topic   카메라 영상 토픽
+    image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
 """
 
 import os
@@ -57,7 +57,7 @@ def launch_setup(context):
         nodes += [
             Node(package='f1_perception', executable='lane_detection_node', name='lane_detection', output='screen',
                  parameters=[config('f1_perception', 'lane_detection.yaml')],
-                 remappings=[('/camera/image_raw', arg['image_topic'])]),
+                 remappings=[('/flir_camera/image_raw', arg['image_topic'])]),
             Node(package='f1_control', executable='lane_follow_node', name='lane_follow', output='screen',
                  parameters=[vehicle, config('f1_control', 'lane_follow.yaml')]),
         ]
@@ -70,6 +70,6 @@ def generate_launch_description():
         DeclareLaunchArgument('raceline_csv', default_value=''),
         DeclareLaunchArgument('camera', default_value='false'),
         DeclareLaunchArgument('camera_mode', default_value='guard'),
-        DeclareLaunchArgument('image_topic', default_value='/camera/image_raw'),
+        DeclareLaunchArgument('image_topic', default_value='/flir_camera/image_raw'),
         OpaqueFunction(function=launch_setup),
     ])

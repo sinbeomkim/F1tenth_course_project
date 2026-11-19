@@ -7,10 +7,21 @@
 | `f1_perception` | `lane_detection_node` | 영상 → 노란색 마스크(HSV) → 바닥 좌표 → 좌/우 선 → 중앙선 |
 | | `check_mask` | 사진 파일로 노란색 범위 확인 (ROS 노드 아님) |
 
-**입력** `/camera/image_raw` (sensor_msgs/Image)
+**입력** `/flir_camera/image_raw` (sensor_msgs/Image, `bayer_rggb8`, 1920×1200, 약 37 fps)
 **출력** `/perception/lane_center` (nav_msgs/Path, frame `base_link`, 차선을 찾았을 때만)
 
+**카메라**: FLIR Blackfly S (BFS-U3-23S3). 드라이버는 따로 띄운다 (수업 IRCV 3주차와 같은 명령):
+
+```bash
+ros2 launch spinnaker_camera_driver driver_node.launch.py camera_type:=blackfly_s serial:="'<카메라 시리얼>'"
+ros2 topic hz /flir_camera/image_raw        # 영상이 나오는지
+```
+
+- `bayer_rggb8`은 `cv_bridge`의 `bgr8` 변환으로 색이 맞게 나온다 (2026-11-19 확인: 노란색 → HSV H 26).
+  OpenCV로 직접 바꿀 때는 ROS `rggb8` = OpenCV `COLOR_BayerBG2BGR`이다. `RG`를 쓰면 노란 테이프가 하늘색이 된다.
 - 설정: `f1_perception/config/lane_detection.yaml`. **바닥 보정값(`calib_pixels`, `calib_ground`)을 채워야 노드가 뜬다** ([docs/calibration.md](../docs/calibration.md) 2장).
+  HSV(18,50,120)~(36,255,255)와 차선 폭 0.80 m는 수업 트랙 값이다. 시연장에서 다시 맞춘다.
+- 내부값: `f1_perception/config/camera_info.yaml` (수업 카메라 `ost.yaml`. 우리 카메라로 다시 보정해 덮어쓴다).
 - 바닥 좌표 변환은 지금 호모그래피다. 팀 방식은 **카메라 내부값 + extrinsic**이고, 바꾸는 일이 남아 있다 (같은 문서 2장, README 8장).
   extrinsic은 `bringup/f1_bringup/config/vehicle.yaml`에서 받는다.
 - 혼자 띄우기: `ros2 run f1_perception lane_detection_node --ros-args --params-file <설정 yaml>`

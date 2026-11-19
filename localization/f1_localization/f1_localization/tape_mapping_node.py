@@ -99,7 +99,7 @@ class TapeGrid:
 PARAMS = {
     'map_yaml_path': '',
     'output_prefix': '',            # 비우면 <맵>_tape
-    'lane_width_m': 0.90,           # 인지 설정(lane_detection.yaml)의 값을 launch가 넘긴다
+    'lane_width_m': 0.80,           # 인지 설정(lane_detection.yaml)의 값을 launch가 넘긴다
     'min_hits': 3,
     'line_thickness_px': 2,
     'save_period_s': 5.0,

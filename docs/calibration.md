@@ -61,27 +61,36 @@ LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrin
 > **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
 > 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
 
-1. **장착**: 카메라를 차 중앙에 단단히 고정한다. 높게 달고 아래로 기울여 차 앞 약 0.4~1.6 m 바닥이 화면 대부분을 차지하게 한다.
-   광각이어야 커브에서 양쪽 테이프가 같이 보인다.
-2. **내부값**: 체커보드를 화면 구석구석, 여러 기울기로 보여 준다.
+1. **장착**: 수업 차는 FLIR Blackfly S가 마운트에 고정돼 있다 (IRCV 3주차 기준 렌즈 높이 약 0.18 m, pitch 약 −4°로 거의 수평).
+   마운트를 바꾸지 않는다. 바꾸면 extrinsic을 다시 구해야 한다. 이 높이에서는 **차 앞 약 2 m까지만** 쓸 만하다
+   (멀수록 1 px이 덮는 바닥이 넓어져 흐려진다. 수업 슬라이드: 0.5 m에서 1.3 mm/px, 2.5 m에서 3.3 cm/px).
+2. **내부값**: 시작값으로 수업 카메라의 `ost.yaml`을 `perception/f1_perception/config/camera_info.yaml`에 넣어 두었다
+   (fx 1044.3, fy 1040.7, cx 967.3, cy 592.0, k1 −0.326). 같은 기종이라도 한 대마다 조금 다르므로 우리 카메라로 다시 잰다.
+   체커보드를 화면 구석구석, 여러 기울기로 보여 준다.
    ```bash
    sudo apt install ros-humble-camera-calibration
    ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.025 \
-       --ros-args -r image:=/camera/image_raw        # --size = 안쪽 꼭짓점 수, --square = 칸 한 변 [m]
+       --ros-args -r image:=/flir_camera/image_raw   # --size = 안쪽 꼭짓점 수, --square = 칸 한 변 [m]
    ```
-   CALIBRATE → SAVE 하면 `/tmp/calibrationdata.tar.gz` 안에 `ost.yaml`이 생긴다.
-   `perception/f1_perception/config/camera_info.yaml`로 복사한다.
+   CALIBRATE → SAVE 하면 `/tmp/calibrationdata.tar.gz` 안에 `ost.yaml`이 생긴다. `camera_info.yaml`을 이것으로 덮어쓴다.
+   확인: 왜곡을 보정한 영상에서 문틀·테이프 같은 직선이 곧게 펴지는지 본다.
 3. **extrinsic**:
    - 차 앞 바닥에 테이프로 점을 4개 이상 붙인다 (예: 앞 0.6~1.1 m, 좌우 ±0.25 m 사각형의 꼭짓점). 앞뒤·좌우로 넓게 퍼뜨린다.
    - 각 점을 **뒷바퀴 축 중심 바로 아래 바닥**에서 줄자로 잰다. x = 앞, y = 왼쪽(+), 오른쪽(−), z = 0 [m].
    - 카메라 프레임 하나를 저장하고 각 점의 픽셀 좌표(u = 오른쪽으로, v = 아래로)를 읽는다.
      ```bash
-     ros2 run image_view image_saver --ros-args -r image:=/camera/image_raw   # 없으면 sudo apt install ros-humble-image-view
+     ros2 run image_view image_saver --ros-args -r image:=/flir_camera/image_raw   # 없으면 sudo apt install ros-humble-image-view
      ```
    - 바닥 점, 픽셀, 내부값으로 `cv2.solvePnP`를 풀어 카메라 자세를 구하고 x, y, z, roll, pitch, yaw로 바꾼다.
      `TODO(인지)`: 이 계산을 `f1_perception`에 도구로 넣는다.
    - 결과는 차량 상수라 `bringup/f1_bringup/config/vehicle.yaml`에 적는다 ([기여 규칙](../CONTRIBUTING.md) 5장).
      줄자로 잰 카메라 높이와 계산한 z가 1~2 cm 안에서 맞는지 본다.
+   - **빠른 방법 (수업 IRCV 3주차, roll = yaw = 0 가정)**: 곧은 구간에서 두 테이프가 보이는 영상 한 장으로
+     ① pitch를 바꿔 가며 BEV의 두 테이프가 가장 평행해지는 각도를 찾고, ② 그 BEV에서 잰 테이프 간격과
+     줄자로 잰 간격(두 테이프 **중심 사이**)의 비로 카메라 높이를 정한다. 단안 영상만으로는 높이를 알 수 없어서
+     실측 길이 하나가 꼭 필요하다. 수업 차 값: 차선 0.80 m → 높이 0.178 m, pitch −4.25°.
+     solvePnP 전 임시값이나 solvePnP 결과 검증용으로 쓴다. `TODO(인지)`: 이 추정도 도구로 넣는다.
+     roll이나 yaw가 0이 아니면 BEV가 비뚤어지므로, 정확한 값은 위의 solvePnP로 구한다.
 4. **확인**: 차 앞에 테이프 두 줄을 차선 폭만큼 떨어뜨려 직선으로 놓고 차를 가운데 둔다.
    `ros2 topic echo /perception/lane_center`의 y가 0 근처인지, 차를 옆으로 10 cm 옮기면 y가 0.1 근처로 바뀌는지 본다.
 
@@ -105,7 +114,7 @@ ros2 run f1_perception check_mask 사진1.jpg 사진2.jpg --config perception/f1
 
 `사진_mask.png` 오른쪽에서 테이프만 자홍색으로 칠해질 때까지 `hsv_low`, `hsv_high`를 고친다.
 
-- 시연장 조명에서 찍는다. 휴대폰 사진으로 시작값을 잡고, 카메라를 단 뒤 그 카메라 프레임으로 다시 본다.
+- 시작값은 수업 실습실 테이프 값 (18, 50, 120)~(36, 255, 255)이다. 시연장 조명에서 차 카메라 프레임으로 다시 본다.
 - 주황 박스(H 10~18)가 칠해지면 H 하한(첫 숫자)을 올린다. 바닥 반사가 칠해지면 S 하한(두 번째)을 올린다.
 - 카메라 노출은 자동보다 고정이 낫다 (광택 바닥 반사로 밝기가 출렁인다).
 
@@ -113,7 +122,7 @@ ros2 run f1_perception check_mask 사진1.jpg 사진2.jpg --config perception/f1
 
 | 값 | 넣을 곳 | 지금 (가정값) |
 | --- | --- | --- |
-| 노란 테이프 사이 간격 | `lane_detection.yaml` `lane_width_m` | 0.90 |
+| 노란 테이프 사이 간격 (두 테이프 중심 사이) | `lane_detection.yaml` `lane_width_m` | 0.80 (수업 트랙 실측) |
 | 파이프 통로 폭의 절반보다 조금 큰 값 | `drive_selector.yaml` `wall_far_m` | 1.00 |
 | 차선 폭에 맞춘 개입 기준 | `drive_selector.yaml` `guard_enter_m`, `guard_exit_m` | 0.15, 0.05 |
 | 차폭 | `vehicle.yaml` `car_width_m` | 0.31 |
