@@ -35,16 +35,12 @@ gap follow + 차선 추종으로 완주하는 3단계를 먼저 끝내고, 맵�
 
 ### 2.1 조향·VESC — 김민재
 
-절차: [calibration.md](calibration.md) 1장.
+절차: [calibration.md](calibration.md) 1장 1~11단계 (조향 + odom). 지금까지 한 것은 그 장의 1.9 기록표에 있다.
 
-1. **직진**: 2026-11-17에 찾은 offset 0.53485는 Jetson `~/vesc_cal.yaml`에만 있다.
-   `~/f1tenth_ws/src/.../vesc.yaml`로 옮기고 `colcon build --packages-select f1tenth_stack`.
-2. **끝 범위와 최대 조향각**: `servo_min/max`를 기계적 끝 직전까지 넓히고, 좌우 최대 조향 원 지름으로 `δ_left`, `δ_right`, gain을 구한다.
-3. **전진 방향**: 11-17에 `+speed`에서 뒤로 갔다. VESC Tool의 Invert Motor Direction이 의심되지만 확인 안 됐다.
-4. **시연 모터**: 김나원이 모터를 바꾸면 VESC Tool에서 모터 설정(motor detection)을 다시 한다.
+- 시연 모터로 바꾸면 VESC Tool에서 모터 설정(motor detection)을 다시 하고, 1장 5단계(거리)도 다시 한다.
 
-끝 기준: 조향 0으로 3 m 직진할 때 옆으로 10 cm 안에서 간다. `speed: 1.0`에 앞으로 간다. 최대 조향에서 서보가 웅 소리를 내지 않는다.
-넘길 것: `vesc.yaml` 네 값(gain, offset, servo_min, servo_max)과 `δ_left`, `δ_right` → 김나원(제어 PR), 김신범(레이스라인 `curvlim`).
+끝 기준: 1장 4단계(3 m 직진 10 cm 안), 5단계(거리 3% 안), 10단계(원 한 바퀴 odom ±360°에서 20° 안)를 통과했다.
+넘길 것: 1.9 기록표 → 김나원(제어 PR, 1장 11단계 표), 김신범(레이스라인 `curvlim`), 6장 particle filter(odom).
 
 ### 2.2 샤시·3D 프린트·모터 장착 — 김나원
 
@@ -119,7 +115,7 @@ LiDAR가 차의 어디에 있는지는 `vehicle.yaml`(`lidar_x_m`)로 안다. �
    `sim_regression.py`(obstacle, sim_map)를 다시 돌린다. README 10장의 "gap follow 주행이 안 된다" 보고도 확인한다
    (11-14에 오래된 엔진 빌드를 다시 빌드해 고쳤을 가능성이 크다).
    끝 기준: 충돌 수와 평균 속도를 PR에 적었고, 10장 보고를 닫거나 원인을 적었다.
-2. **조향 값 반영** (2.1 값을 받은 뒤): `reactive_node.py`의 네 값, `wall_follow_node.py`의 좌우 최대 조향 (calibration.md 1장 5번).
+2. **조향 값 반영** (2.1 값을 받은 뒤): `reactive_node.py`의 네 값, `wall_follow_node.py`의 좌우 최대 조향 (calibration.md 1장 11단계).
    끝 기준: 같은 PR에 `sim_regression.py` 결과를 적었다.
 3. **실차 gap follow (2단계)**: `race.launch.py mode:=car`. 시연 모터로 바꾼 뒤 `min_speed`(지금 1.7, "이보다 느리면 덜컹")를 다시 확인한다.
    끝 기준: 파이프·박스 구간 3바퀴 무충돌. 그때의 `max_speed`와 평균 속도를 PR에 적고 `field/` 태그를 붙였다.

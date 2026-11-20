@@ -1,49 +1,315 @@
 # 보정
 
-> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정** · [맵과 레이스라인](raceline.md)
+> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정** · [맵과 레이스라인](raceline.md) · [계획](plan.md)
 
 실차에서 한 번씩 재야 하는 값이다. 잰 값은 yaml 주석에 날짜와 함께 적는다.
 
-## 1. 조향 (VESC 서보)
+## 1. 조향과 odom (VESC 설정)
 
-**왜**: 조향 명령(rad)은 VESC 설정(`~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml`)에서
+이 장만 보고 조향 보정과 odom 보정을 처음부터 끝까지 할 수 있게 썼다. **1.6의 단계를 위에서부터 순서대로** 한다.
+뒤 단계가 앞 단계에서 잰 값을 쓴다. 잰 값은 그때그때 1.9 기록표에 적는다.
+
+### 1.1 무엇을 맞추나
+
+조향 서보와 모터는 VESC가 움직인다. 우리 명령(`/drive`)을 VESC 값으로 바꾸는 식과 odom 계산식이 모두
+**Jetson의 `vesc.yaml` 한 파일**(`~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml`)의 값을 쓴다.
+이 파일은 이 저장소에 없다.
 
 ```text
-servo = steering_angle_to_servo_gain × 조향각 + steering_angle_to_servo_offset
-servo는 [servo_min, servo_max]로 잘린다
+명령 → VESC (ackermann_to_vesc 노드)
+  servo [0~1] = steering_angle_to_servo_gain × steering_angle [rad] + steering_angle_to_servo_offset
+                → vesc_driver가 [servo_min, servo_max]로 자른다 (= 좌우 최대 조향)
+  ERPM        = speed_to_erpm_gain × speed [m/s]
+
+VESC → odom (vesc_to_odom 노드, /odom)
+  속도      = 모터 ERPM / speed_to_erpm_gain
+  조향각    = (servo 명령 − offset) / gain
+  회전 속도 = 속도 × tan(조향각) / wheelbase
 ```
 
-로 바뀐다. 2026-10 기준 이 파일은 F1TENTH 출고 기본값(gain −1.2135, offset 0.5304, 0.15~0.85)이라
-최대 조향이 왼쪽 0.313 rad, 오른쪽 0.263 rad로 좌우가 다르고, 직진도 보장되지 않는다.
-gain이 음수라 `servo_min` 쪽이 왼쪽이다.
+| 값 (`vesc.yaml`) | 뜻 | 출고값 | 맞추는 단계 |
+| --- | --- | --- | --- |
+| `steering_angle_to_servo_offset` | 직진일 때 서보 위치 | 0.5304 | 4 |
+| `speed_to_erpm_gain` | 속도 ↔ 모터 회전수. 부호가 전진 방향 | 4614.0 | 3 (부호), 5 (크기) |
+| `servo_min` / `servo_max` | 서보를 자르는 범위. gain이 음수라 `servo_min`이 왼쪽 끝 | 0.15 / 0.85 | 6 |
+| `steering_angle_to_servo_gain` | rad → 서보. 음수라 서보 값이 작을수록 왼쪽 | −1.2135 | 8 |
+| `vesc_to_odom_node` → `wheelbase` | odom 회전 계산에 쓰는 축거 | 0.25 | 9 |
 
-**빌드 없이 시험하기**: 설치본을 복사해 고치고, 그 파일로 드라이버를 띄운다. 값을 바꿀 때마다 `f110`을 껐다 켠다.
+- 출고값은 다른 차 기준이다. 최대 조향이 왼쪽 0.313 rad, 오른쪽 0.263 rad로 좌우가 다르고 직진도 보장되지 않는다.
+- odom `wheelbase` 0.25는 실제 축거(약 0.33)보다 작아서 odom 회전량이 약 30% 크게 나온다.
+- **odom 보정**은 5단계(거리), 9단계(축거), 10단계(확인)다. 조향 값(gain, offset)도 odom 회전 계산에 들어가므로 같이 맞춰진다.
+  odom은 위치추정(particle filter)과 SLAM 지도 만들기가 쓴다.
+
+### 1.2 용어
+
+- **서보 값**: 0~1. VESC가 조향 서보에 보내는 위치다. 0.5 근처가 가운데다.
+- **`steering_angle`**: 우리 명령의 조향각 [rad]. +는 왼쪽, −는 오른쪽, 0은 직진. **서보 값이 아니다.**
+- **ERPM**: 모터의 전기 회전수 = 속도 [m/s] × `speed_to_erpm_gain`.
+- **odom (`/odom`)**: 모터 회전과 조향 명령만으로 계산한 차의 위치·방향. 시간이 지나면 오차가 쌓인다.
+- **RB / LB**: 조이스틱 버튼. **RB를 누르고 있는 동안만** `/drive` 명령이 차에 간다. LB를 누르고 있으면 수동 주행. 떼면 선다.
+- **받침대**: 차 밑에 박스 등을 받쳐 바퀴가 바닥에서 뜬 상태. 바퀴가 돌아도 차가 안 간다.
+
+### 1.3 준비
+
+- 장소: 평평한 바닥 3 m × 3 m 이상(최대 조향 원 지름이 2~3 m) + 5 m 직선.
+- 준비물: 받침대, 줄자(5 m 이상), 마스킹 테이프, 완충 배터리, 차를 잡아 줄 사람 한 명.
+- 노트북에서 Jetson에 SSH로 들어간다. **이 장의 명령은 모두 Jetson에서 친다.** 노트북에는 `f110`도 `~/vesc_cal.yaml`도 없다.
+
+### 1.4 터미널과 실험용 설정 파일
+
+값을 바꿀 때마다 빌드하지 않으려고, 설정 파일 사본 `~/vesc_cal.yaml`(Jetson)을 고치고 그 파일로 드라이버를 띄운다.
 
 ```bash
+ls -l ~/vesc_cal.yaml                                  # 있으면 그 파일에서 이어서 한다. 덮어쓰지 않는다
+cp ~/vesc_cal.yaml ~/vesc_cal_$(date +%m%d_%H%M).yaml  # 시작 전 백업
+# 파일이 없을 때만 설치본을 복사한다:
 cp ~/f1tenth_ws/install/f1tenth_stack/share/f1tenth_stack/config/vesc.yaml ~/vesc_cal.yaml
-f110 vesc_config:=$HOME/vesc_cal.yaml                                   # 터미널 1
-ros2 topic pub -r 20 /drive ackermann_msgs/msg/AckermannDriveStamped \
-    "{drive: {steering_angle: 0.0, speed: 0.0}}"                        # 터미널 2. 조이스틱 RB를 누르고 있는 동안만 적용
 ```
 
-끝나면 `~/vesc_cal.yaml`을 `~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml`로 복사하고
-`colcon build --packages-select f1tenth_stack`. Jetson의 `vesc.yaml`은 이 저장소에 없으므로 네 값을 아래 5번 파일들과 PR에 꼭 남긴다.
+값은 `nano ~/vesc_cal.yaml`로 고친다. **고친 뒤에는 터미널 1의 `f110`을 Ctrl+C로 끄고 다시 띄워야 반영된다.**
 
-**순서** (차를 받침대에 올리거나 넓은 곳에서 저속으로)
+| 터미널 | 띄우는 것 |
+| --- | --- |
+| 1 | `f110 vesc_config:=$HOME/vesc_cal.yaml` (드라이버. 계속 켜 둔다) |
+| 2 | 명령 보내기 (1.5의 `ros2 topic pub`) |
+| 3 | 확인 (`ros2 topic echo`, `ros2 param get`) |
 
-1. **직진**: 조향 0으로 천천히 직진시키며 한쪽으로 흐르면 `steering_angle_to_servo_offset`을 0.005씩 고친다.
-2. **끝 범위**: `servo_min`을 조금씩 내리고 `servo_max`를 조금씩 올려, 바퀴가 기계적 끝에 닿기 **직전**까지 넓힌다.
-   서보가 끝에서 웅 소리를 내며 버티면 너무 넓은 것이다 (서보가 상한다).
-3. **최대 조향각**: 왼쪽 끝까지 꺾고 저속으로 원을 돌아 바닥에 남긴 원의 지름을 잰다. 뒤축 중심 궤적의 반지름 R로
-   `δ_left = atan(0.3302 / R)`. 오른쪽도 같은 방법으로 `δ_right`.
-4. **gain**: `gain = (servo_min − offset) / δ_left` (음수). 오른쪽으로 `(servo_max − offset) / (−δ_right)`도 계산해 비슷한지 본다.
-   많이 다르면 평균을 쓰고 좌우 한계는 3번에서 잰 값을 믿는다.
-5. **반영** (한 PR로):
-   - `vesc.yaml`의 네 값 (Jetson의 `~/f1tenth_ws`)
-   - `control/gap_follow/reactive_node.py`의 `steering_to_servo_gain/offset`, `servo_min/max` (vesc.yaml과 같은 네 값)
-   - `control/wall_follow/wall_follow_node.py`의 `max_left_steering`, `max_right_steering` (3번 값)
-   - 레이스라인 계산의 `curvlim = tan(min(δ_left, δ_right)) / 0.3302` ([raceline.md](raceline.md) 3장)
-   - 우리 노드(`f1_control`)는 조향을 자르지 않으므로 고칠 것이 없다. VESC가 자른다.
+터미널 2, 3은 먼저 `source ~/f1tenth_ws/install/setup.bash`를 한다. `race.launch.py`는 띄우지 않는다.
+시작할 때 지금 쓰는 값이 파일과 같은지 본다:
+
+```bash
+ros2 param get /ackermann_to_vesc_node steering_angle_to_servo_offset   # ~/vesc_cal.yaml 값과 같아야 한다
+ros2 topic info /drive                    # 터미널 2 명령을 띄운 뒤 Publisher count: 1
+```
+
+### 1.5 명령 모음
+
+```bash
+# 조향·속도 명령 (터미널 2). RB를 누르고 있는 동안만 적용, 떼면 선다.
+# 값을 바꿀 때는 Ctrl+C로 끄고 숫자만 고쳐 다시 띄운다
+ros2 topic pub -r 20 /drive ackermann_msgs/msg/AckermannDriveStamped "{drive: {steering_angle: 0.0, speed: 0.0}}"
+
+# 확인 (터미널 3)
+ros2 topic echo /commands/servo/position --once        # 서보에 실제로 가는 값. RB를 누른 채로
+ros2 topic echo /odom --field pose.pose.position --once  # odom 위치
+ros2 topic echo /odom --field twist.twist.linear.x       # odom 속도
+```
+
+- `steering_angle`에는 **조향각(rad)**을 넣는다. 0.53 같은 서보 값을 넣으면 왼쪽 끝까지 꺾인다
+  (−1.2135 × 0.53 + 0.53 = −0.11 → 0.15로 잘림).
+- 명령이 끊기면 서보는 **마지막 위치에 그대로 있다.** 바퀴 방향은 항상 명령을 띄우고 RB를 누른 채로 본다.
+- `ros2 topic echo`가 아무것도 안 내고 멈춰 있으면 그 토픽이 지금 안 나오는 것이다. 명령을 띄우고 RB를 누른 채로 다시 본다.
+- 서보에 직접 보내는 명령도 있다: `ros2 topic pub -r 20 /commands/servo/position std_msgs/msg/Float64 "{data: 0.53485}"`.
+  gain·offset을 거치지 않고 **RB 없이 바로** 서보가 움직이며, 모터는 돌지 않는다(주행 안 함).
+  가운데를 눈으로 찾을 때만 쓰고, `/drive` 명령과 동시에 띄우지 않는다.
+- 입력기가 한글이면 토픽 이름에 한글이 섞여 에러가 난다(`/drivㅕㅇe`). 영문으로 바꾸고 친다.
+
+### 1.6 순서
+
+| 단계 | 어디서 | 하는 일 | 맞추는 값 |
+| --- | --- | --- | --- |
+| 1 | 차 | 축거 실측 | L (계산에 씀) |
+| 2 | 받침대 | 가운데 확인 | (확인만) |
+| 3 | 받침대 | 조향 부호, 모터 방향 | `speed_to_erpm_gain` 부호 |
+| 4 | 바닥 | 3 m 직진 | `steering_angle_to_servo_offset` |
+| 5 | 바닥 | 5 m 거리 (시연 모터를 단 뒤) | `speed_to_erpm_gain` 크기 |
+| 6 | 받침대 | 좌우 끝 범위 | `servo_min`, `servo_max` |
+| 7 | 바닥 | 최대 조향 원 | δ_left, δ_right (계산에 씀) |
+| 8 | 계산 + 바닥 | gain 계산과 검증 | `steering_angle_to_servo_gain` |
+| 9 | 파일 | odom 축거 | `vesc_to_odom_node` `wheelbase` |
+| 10 | 바닥 | 원 한 바퀴 = odom 360° | (최종 확인) |
+| 11 | Jetson + 저장소 | 설치본 반영, 코드 반영 PR | |
+
+#### 1단계. 축거 실측
+
+- 앞바퀴 중심과 뒷바퀴 중심 사이를 줄자로 왼쪽·오른쪽 따로 재서 평균한다. 이 값이 **L** [m]이다 (지금 코드 기본값 0.3302).
+- 끝 기준: 좌우 차이 5 mm 안.
+- L이 0.3302와 5 mm 넘게 다르면 11단계에서 `vehicle.yaml`과 `reactive_node.py`의 축거도 고친다.
+
+#### 2단계. 가운데 확인 (받침대, 속도 0)
+
+- 터미널 2: `steering_angle: 0.0, speed: 0.0`, RB를 누른 채로 둔다.
+- 터미널 3: `ros2 topic echo /commands/servo/position --once` → `~/vesc_cal.yaml`의 offset과 같은 값이 나와야 한다.
+- 차 앞에서 앞바퀴가 차체 옆선과 평행한지 본다.
+- 끝 기준: 값이 같고 바퀴가 곧다. 눈에 띄게 틀어져 있으면 4단계에서 고친다.
+
+#### 3단계. 조향 부호와 모터 방향 (받침대)
+
+1. **조향 부호**: `steering_angle: 0.2, speed: 0.0` → 앞바퀴가 **왼쪽**으로 꺾여야 한다.
+   오른쪽으로 꺾이면 gain 부호가 반대인 차라 이 문서의 방향 규칙이 맞지 않는다. 멈추고 팀에 알린다.
+2. **모터 방향**: `steering_angle: 0.0, speed: 1.0` → 바퀴가 **앞으로** 돌아야 한다.
+   - 뒤로 돌면 `~/vesc_cal.yaml`의 `speed_to_erpm_gain` 부호만 바꾼다 (`4614.0` → `-4614.0`). f110을 다시 띄운다.
+     명령과 odom이 같은 값을 쓰므로 둘이 같이 맞는다. VESC Tool의 Invert Motor Direction은 쓰지 않는다
+     (VESC 안에 저장돼서 파일만 보는 사람이 모른다).
+   - 앞으로 돌 때 터미널 3에서 `ros2 topic echo /odom --field twist.twist.linear.x`가 **+**여야 한다. −면 멈추고 팀에 알린다.
+- 끝 기준: +0.2에 왼쪽, `speed` +1.0에 앞, odom 속도 +.
+
+#### 4단계. 직진 (`steering_angle_to_servo_offset`, 바닥)
+
+- 바닥 이음매나 테이프 선에 차 중심을 맞춰 세운다. 3 m 앞에도 같은 선을 표시한다.
+- `steering_angle: 0.0, speed: 1.0`으로 RB를 눌러 3 m를 간다. 저속에서 덜컹거리면 `speed: 1.5`.
+- 3 m 지점에서 선과 차 중심 사이의 옆 거리를 잰다.
+
+| 흐르는 방향 | offset |
+| --- | --- |
+| 왼쪽 | **올린다** |
+| 오른쪽 | **내린다** |
+
+- 30 cm 넘게 흐르면 0.01, 그보다 작으면 0.005, 거의 맞으면 0.002씩 바꾼다.
+- 바꿀 때마다 f110을 다시 띄우고 2단계처럼 서보 값을 확인한 뒤 다시 3 m를 간다.
+- 한 번 바꿨는데 더 흐르면 방향을 반대로 바꾼다 (3단계 1번이 맞았다면 위 규칙이 맞다).
+- 끝 기준: 3 m에서 10 cm 안으로 **2번 연속**. 한 번은 차를 세운 각도 때문에 우연히 맞을 수 있다.
+
+#### 5단계. 거리 (`speed_to_erpm_gain` 크기, 바닥, **시연 모터를 단 뒤**)
+
+모터가 바뀌면 ERPM과 실제 속도의 관계가 바뀐다. 기본 모터로 해 둔 값은 시연 모터로 바꾼 뒤 다시 해야 한다.
+
+1. 출발선에 차를 세우고 odom 위치를 읽는다: `ros2 topic echo /odom --field pose.pose.position --once` → x0, y0.
+2. `steering_angle: 0.0, speed: 1.0`으로 약 5 m 가서 세운다. 출발 때와 **차의 같은 점**(예: 뒷바퀴 축)으로 실제 이동 거리 **D_real**을 줄자로 잰다.
+3. 다시 odom 위치를 읽는다 → x1, y1. **D_odom** = √((x1 − x0)² + (y1 − y0)²).
+4. 새 값 = 지금 값 × D_odom / D_real. 부호는 3단계 그대로 둔다.
+   - 예: 지금 4614, D_odom 4.0 m, D_real 5.0 m → 4614 × 4.0 / 5.0 = 3691.
+5. 넣고 f110을 다시 띄운 뒤 한 번 더 잰다.
+
+- 끝 기준: D_odom이 D_real의 3% 안 (5 m에서 15 cm).
+- 이 값이 바뀌면 같은 `speed` 명령에서 실제 속도도 바뀐다 (맞추면 명령 1.0 = 실제 1.0 m/s). 제어 담당에게 알린다
+  (`min_speed` 1.7 같은 속도 값의 체감이 달라진다).
+
+#### 6단계. 좌우 끝 범위 (`servo_min`, `servo_max`, 받침대)
+
+- **왼쪽**: `steering_angle: 1.0, speed: 0.0`. 일부러 크게 줘서 서보가 `servo_min`에서 잘리게 한다.
+  `servo_min`을 0.15 → 0.14 → 0.13 …으로 0.01씩 내리며 매번 f110을 다시 띄워 본다.
+- 바퀴가 기계적 끝에 닿아 서보가 **웅 소리**를 내며 버티면 너무 넓은 것이다. 바로 RB를 떼고 0.02 되돌린다.
+  소리 나는 채로 두면 서보가 상한다.
+- **오른쪽**: `steering_angle: -1.0`으로 `servo_max`를 0.85 → 0.86 …으로 0.01씩 올린다.
+- 끝 기준: 좌우 끝에서 소리 없이 멈추고, 바퀴·링크가 차체에 닿지 않는다.
+
+#### 7단계. 최대 조향각 (δ_left, δ_right, 바닥)
+
+1. `steering_angle: 1.0, speed: 1.0`으로 왼쪽 끝까지 꺾은 채 원을 한 바퀴 넘게 돈다. 천천히 돈다(미끄러지면 원이 커진다).
+2. 도는 동안 **두 뒷바퀴**가 지나간 자리에 테이프를 붙인다(원마다 4곳 이상).
+3. 안쪽 뒷바퀴 원의 지름 **D_in**, 바깥쪽 뒷바퀴 원의 지름 **D_out**을 마주 보는 테이프 사이로 잰다.
+4. 뒷바퀴 축 중심의 회전 반지름 **R = (D_in + D_out) / 4**, **δ_left = atan(L / R)** (L은 1단계).
+   - 예: L 0.33, D_in 2.20, D_out 2.70 → R = 1.225 → δ_left = atan(0.33 / 1.225) = 0.263 rad.
+5. `steering_angle: -1.0`으로 같은 방법 → **δ_right**.
+
+- 끝 기준: 같은 쪽을 두 번 재서 R 차이가 5 cm 안.
+
+#### 8단계. gain 계산과 검증
+
+```text
+gain_왼쪽   = (servo_min − offset) / δ_left
+gain_오른쪽 = (servo_max − offset) / (−δ_right)
+```
+
+- 둘 다 음수가 나온다. 차이가 10% 안이면 평균을 `steering_angle_to_servo_gain`에 넣는다.
+  더 차이 나면 7단계를 다시 잰다. 좌우 최대 조향은 7단계에서 잰 δ를 믿는다(11단계에서 그 값을 넘긴다).
+  - 예: offset 0.53485, servo_min 0.12, δ_left 0.40 → (0.12 − 0.53485) / 0.40 = −1.037.
+- 넣고 f110을 다시 띄운다.
+- 검증: `steering_angle: 0.2, speed: 1.0`으로 원을 돌아 7단계 방법으로 R을 잰다. **L / tan(0.2)**(L 0.33이면 1.63 m)와 10% 안이어야 한다.
+
+#### 9단계. odom 축거 (`wheelbase`)
+
+- `~/vesc_cal.yaml`의 `vesc_to_odom_node:` 아래 `wheelbase: .25`를 1단계의 L로 바꾼다(들여쓰기 유지). f110을 다시 띄운다.
+- 확인: `ros2 param get /vesc_to_odom_node wheelbase`.
+
+#### 10단계. 최종 확인: 원 한 바퀴 = odom 360°
+
+터미널 3에서 odom의 누적 회전각을 띄운다 (Ctrl+C로 끝낸다):
+
+```bash
+python3 - <<'EOF'
+import math, rclpy
+from nav_msgs.msg import Odometry
+rclpy.init()
+node = rclpy.create_node('yaw_meter')
+state = {'last': None, 'total': 0.0}
+def on_odom(msg):
+    q = msg.pose.pose.orientation
+    yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+    if state['last'] is not None:
+        d = yaw - state['last']
+        state['total'] += math.atan2(math.sin(d), math.cos(d))
+    state['last'] = yaw
+    print(f"\r누적 회전 {math.degrees(state['total']):7.1f} deg", end='', flush=True)
+node.create_subscription(Odometry, '/odom', on_odom, 10)
+try:
+    rclpy.spin(node)
+except KeyboardInterrupt:
+    print()
+EOF
+```
+
+1. 출발 위치와 방향을 바닥에 테이프로 표시한다. 위 도구를 띄운 뒤 차를 그 자리에 세운다(값이 0 근처).
+2. `steering_angle: 1.0, speed: 1.0`으로 원을 돌아 **출발 표시에 같은 방향으로 돌아왔을 때** 세운다.
+3. 오른쪽(`steering_angle: -1.0`)도 같은 방법으로 한다 (−360° 근처).
+
+- 끝 기준: 좌우 모두 ±360°에서 20° 안.
+- 크게 벗어나면: 9단계 `wheelbase`가 0.25로 남아 있지 않은지 → 5단계(거리) → 8단계(gain) 순서로 다시 본다.
+
+#### 11단계. 반영
+
+1. **Jetson 설치본에 넣기**
+   ```bash
+   cp ~/vesc_cal.yaml ~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml
+   cd ~/f1tenth_ws && colcon build --packages-select f1tenth_stack
+   ```
+   `f110`을 옵션 없이 띄우고 2단계(서보 값)와 4단계(3 m 직진)를 한 번 더 한다.
+2. **저장소에 남기기**: `vesc.yaml`은 이 저장소에 없으므로 1.9 기록표를 채워 PR로 남긴다. 받는 쪽 코드도 고친다.
+
+| 받는 곳 | 고칠 것 | 영역 |
+| --- | --- | --- |
+| `control/gap_follow/reactive_node.py` | `steering_to_servo_gain`, `steering_to_servo_offset`, `servo_min`, `servo_max` (`vesc.yaml`과 같은 네 값). L이 다르면 `self.wheelbase` | 제어 |
+| `control/wall_follow/wall_follow_node.py` | `max_left_steering` = δ_left, `max_right_steering` = δ_right (7단계 값, 줄 끝 주석도) | 제어 |
+| `bringup/f1_bringup/config/vehicle.yaml` | L이 다르면 `wheelbase_m` (날짜와 함께) | 실행 |
+| 레이스라인 계산 | `curvlim = tan(min(δ_left, δ_right)) / L` ([raceline.md](raceline.md) 3장) | 판단 |
+| `f1_control` 노드 | 없음. 조향을 자르지 않고 VESC가 자른다 | |
+
+- 제어 코드를 고치면 `control/gap_follow/test/sim_regression.py`를 다시 돌려 결과를 PR에 적는다 ([기여 규칙](../CONTRIBUTING.md) 4장).
+
+### 1.7 문제가 생겼을 때
+
+| 증상 | 원인 | 할 일 |
+| --- | --- | --- |
+| 바퀴가 왼쪽 끝까지 꺾인다 | `steering_angle`에 서보 값(0.53…)을 넣었다 | `steering_angle`은 rad. 직진은 `0.0` |
+| 명령을 넣어도 안 움직인다 | RB를 안 누름, 터미널 2 명령이 꺼짐, f110이 꺼짐 | 셋을 확인한다. 서보는 마지막 위치에 머문다 |
+| 서보 직접 명령으로 주행을 안 한다 | 서보만 움직이는 명령이다 | 주행은 `/drive`에 `speed`를 준다 |
+| yaml을 고쳤는데 그대로다 | f110을 다시 안 띄움, `vesc_config:=` 옵션을 빠뜨림 | `ros2 param get`(1.4)으로 지금 값을 본다 |
+| `f110: command not found` | 노트북에서 쳤다, 또는 SSH 한 줄 실행이라 alias가 없다 | Jetson에 SSH로 들어가서 친다. 한 줄로 할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic "f110 vesc_config:=\$HOME/vesc_cal.yaml"'` |
+| `Out-of-sync with VESC`, `Invalid end-of-frame character`가 계속 나온다 | VESC 포트를 두 프로그램이 같이 읽는다 (안 꺼진 f110, 다른 SSH 창, VESC Tool) | `ps aux \| grep -E "vesc\|bringup_launch" \| grep -v grep` → `pkill -f vesc_driver_node; pkill -f bringup_launch` → `sudo fuser -v /dev/sensors/vesc`가 비었는지 → f110을 한 번만 띄운다. 그래도 나오면 VESC Tool을 닫고 VESC USB를 다시 꽂고 배터리를 껐다 켠다 |
+| `ackermann_msgs`를 못 찾는다 | 그 터미널에서 source를 안 했다 | `source ~/f1tenth_ws/install/setup.bash` |
+| 조향이 전혀 안 움직인다 | VESC 설정의 Enable Servo Output이 false (2026-11-17에 겪음) | VESC Tool에서 true로 바꾼다 |
+| 서보가 끝에서 웅 소리를 낸다 | 범위가 기계적 끝을 넘었다 | RB를 떼고 `servo_min/max`를 0.02 되돌린다 |
+| 저속에서 덜컹거린다 | 모터 저속 제어 (VESC 튜닝 대상) | 테스트는 `speed: 1.5`로 한다. VESC 튜닝은 시연 모터를 단 뒤에 |
+| VESC Tool이 "limited mode"라고 나온다 | VESC Tool 7.00과 VESC 펌웨어 6.02 버전 차이 (2026-11-17) | 확인 필요: 이 상태에서 설정 저장이 되는지 |
+
+### 1.8 bag 녹화 (선택)
+
+나중에 차 없이 다시 보려면 주행하는 동안 터미널 하나를 더 열고 녹화한다. 시도마다 offset 값과 몇 번째인지 메모한다.
+
+```bash
+source ~/f1tenth_ws/install/setup.bash && mkdir -p ~/bags
+ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
+    /drive /commands/servo/position /commands/motor/speed \
+    /odom /tf /tf_static /scan \
+    /sensors/core /sensors/servo_position_command /sensors/imu/raw
+```
+
+### 1.9 기록표
+
+값을 바꿀 때마다 날짜와 함께 고쳐 PR로 남긴다. Jetson의 `vesc.yaml`이 지금 어떤 값인지는 이 표로만 알 수 있다.
+
+| 값 | 출고값 | 지금 값 | 언제·누가·어떻게 |
+| --- | --- | --- | --- |
+| 축거 L [m] | 0.3302 (시뮬 값) | | |
+| `speed_to_erpm_gain` | 4614.0 | 4614.0 | 2026-11-17: `+speed`에서 뒤로 감. 3단계 확인 전 |
+| `steering_angle_to_servo_offset` | 0.5304 | 0.53485 | 2026-11-17 찾음, 2026-11-19 받침대에서 바퀴 곧음 확인. 4단계 바닥 직진 확인 전 |
+| `servo_min` / `servo_max` | 0.15 / 0.85 | 0.15 / 0.85 | |
+| δ_left / δ_right [rad] (D_in, D_out) | 0.313 / 0.263 (출고값으로 계산) | | |
+| `steering_angle_to_servo_gain` | −1.2135 | −1.2135 | |
+| odom `wheelbase` | 0.25 | 0.25 | |
+| 원 한 바퀴 odom 회전 (왼쪽 / 오른쪽) | | | |
+| 모터 | 기본 모터 | 기본 모터 | 시연 모터로 바꾸면 5단계를 다시 한다 |
 
 ## 2. 카메라 보정 (내부값 + extrinsic)
 
