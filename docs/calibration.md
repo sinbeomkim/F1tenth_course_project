@@ -12,8 +12,8 @@
 ### 1.1 무엇을 맞추나
 
 조향 서보와 모터는 VESC가 움직인다. 우리 명령(`/drive`)을 VESC 값으로 바꾸는 식과 odom 계산식이 모두
-**Jetson의 `vesc.yaml` 한 파일**(`~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml`)의 값을 쓴다.
-이 파일은 이 저장소에 없다.
+**이 저장소의 `bringup/f1_bringup/config/vesc.yaml` 한 파일**의 값을 쓴다.
+f110을 띄울 때 `vesc_config:=`로 이 파일을 넘긴다 (1.4). f1tenth_system 안의 `vesc.yaml`(설치본)은 쓰지도 고치지도 않는다.
 
 ```text
 명령 → VESC (ackermann_to_vesc 노드)
@@ -53,24 +53,23 @@ VESC → odom (vesc_to_odom 노드, /odom)
 
 - 장소: 평평한 바닥 3 m × 3 m 이상(최대 조향 원 지름이 2~3 m) + 5 m 직선.
 - 준비물: 받침대, 줄자(5 m 이상), 마스킹 테이프, 완충 배터리, 차를 잡아 줄 사람 한 명.
-- 노트북에서 Jetson에 SSH로 들어간다. **이 장의 명령은 모두 Jetson에서 친다.** 노트북에는 `f110`도 `~/vesc_cal.yaml`도 없다.
+- 노트북에서 Jetson에 SSH로 들어간다. **이 장의 명령은 모두 Jetson에서 친다.** 노트북에는 `f110`이 없다. 값은 노트북에서도 이 저장소의 `vesc.yaml`로 볼 수 있다.
 
-### 1.4 터미널과 실험용 설정 파일
+### 1.4 터미널과 설정 파일
 
-값을 바꿀 때마다 빌드하지 않으려고, 설정 파일 사본 `~/vesc_cal.yaml`(Jetson)을 고치고 그 파일로 드라이버를 띄운다.
+설정 파일은 이 저장소의 `bringup/f1_bringup/config/vesc.yaml`이다. f110에 이 파일을 넘기면 빌드 없이 바로 쓴다.
+Jetson에서 이 저장소는 `~/F1tenth_course_project`에 있다 (다른 곳에 clone했다면 아래 경로를 바꾼다).
 
 ```bash
-ls -l ~/vesc_cal.yaml                                  # 있으면 그 파일에서 이어서 한다. 덮어쓰지 않는다
-cp ~/vesc_cal.yaml ~/vesc_cal_$(date +%m%d_%H%M).yaml  # 시작 전 백업
-# 파일이 없을 때만 설치본을 복사한다:
-cp ~/f1tenth_ws/install/f1tenth_stack/share/f1tenth_stack/config/vesc.yaml ~/vesc_cal.yaml
+cd ~/F1tenth_course_project && git pull   # 시작 전에 최신 값을 받는다
 ```
 
-값은 `nano ~/vesc_cal.yaml`로 고친다. **고친 뒤에는 터미널 1의 `f110`을 Ctrl+C로 끄고 다시 띄워야 반영된다.**
+값은 `nano ~/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml`로 고친다. **고친 뒤에는 터미널 1의 `f110`을 Ctrl+C로 끄고 다시 띄워야 반영된다.**
+바꾼 값은 1.9 기록표와 같이 커밋한다. Jetson의 `~/vesc_cal.yaml`은 이 파일을 가리키는 링크라서 예전 명령도 같은 파일을 쓴다.
 
 | 터미널 | 띄우는 것 |
 | --- | --- |
-| 1 | `f110 vesc_config:=$HOME/vesc_cal.yaml` (드라이버. 계속 켜 둔다) |
+| 1 | `f110 vesc_config:=$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml` (드라이버. 계속 켜 둔다) |
 | 2 | 명령 보내기 (1.5의 `ros2 topic pub`) |
 | 3 | 확인 (`ros2 topic echo`, `ros2 param get`) |
 
@@ -78,7 +77,7 @@ cp ~/f1tenth_ws/install/f1tenth_stack/share/f1tenth_stack/config/vesc.yaml ~/ves
 시작할 때 지금 쓰는 값이 파일과 같은지 본다:
 
 ```bash
-ros2 param get /ackermann_to_vesc_node steering_angle_to_servo_offset   # ~/vesc_cal.yaml 값과 같아야 한다
+ros2 param get /ackermann_to_vesc_node steering_angle_to_servo_offset   # vesc.yaml 값과 같아야 한다
 ros2 topic info /drive                    # 터미널 2 명령을 띄운 뒤 Publisher count: 1
 ```
 
@@ -118,7 +117,7 @@ ros2 topic echo /odom --field twist.twist.linear.x       # odom 속도
 | 8 | 계산 + 바닥 | gain 계산과 검증 | `steering_angle_to_servo_gain` |
 | 9 | 파일 | odom 축거 | `vesc_to_odom_node` `wheelbase` |
 | 10 | 바닥 | 원 한 바퀴 = odom 360° | (최종 확인) |
-| 11 | Jetson + 저장소 | 설치본 반영, 코드 반영 PR | |
+| 11 | 저장소 | `vesc.yaml`·기록표 커밋, 받는 쪽 코드 반영 | |
 
 #### 1단계. 축거 실측
 
@@ -129,7 +128,7 @@ ros2 topic echo /odom --field twist.twist.linear.x       # odom 속도
 #### 2단계. 가운데 확인 (받침대, 속도 0)
 
 - 터미널 2: `steering_angle: 0.0, speed: 0.0`, RB를 누른 채로 둔다.
-- 터미널 3: `ros2 topic echo /commands/servo/position --once` → `~/vesc_cal.yaml`의 offset과 같은 값이 나와야 한다.
+- 터미널 3: `ros2 topic echo /commands/servo/position --once` → `vesc.yaml`의 offset과 같은 값이 나와야 한다.
 - 차 앞에서 앞바퀴가 차체 옆선과 평행한지 본다.
 - 끝 기준: 값이 같고 바퀴가 곧다. 눈에 띄게 틀어져 있으면 4단계에서 고친다.
 
@@ -138,7 +137,7 @@ ros2 topic echo /odom --field twist.twist.linear.x       # odom 속도
 1. **조향 부호**: `steering_angle: 0.2, speed: 0.0` → 앞바퀴가 **왼쪽**으로 꺾여야 한다.
    오른쪽으로 꺾이면 gain 부호가 반대인 차라 이 문서의 방향 규칙이 맞지 않는다. 멈추고 팀에 알린다.
 2. **모터 방향**: `steering_angle: 0.0, speed: 1.0` → 바퀴가 **앞으로** 돌아야 한다.
-   - 뒤로 돌면 `~/vesc_cal.yaml`의 `speed_to_erpm_gain` 부호만 바꾼다 (`4614.0` → `-4614.0`). f110을 다시 띄운다.
+   - 뒤로 돌면 `vesc.yaml`의 `speed_to_erpm_gain` 부호만 바꾼다 (`4614.0` → `-4614.0`). f110을 다시 띄운다.
      명령과 odom이 같은 값을 쓰므로 둘이 같이 맞는다. VESC Tool의 Invert Motor Direction은 쓰지 않는다
      (VESC 안에 저장돼서 파일만 보는 사람이 모른다).
    - 앞으로 돌 때 터미널 3에서 `ros2 topic echo /odom --field twist.twist.linear.x`가 **+**여야 한다. −면 멈추고 팀에 알린다.
@@ -210,7 +209,7 @@ gain_오른쪽 = (servo_max − offset) / (−δ_right)
 
 #### 9단계. odom 축거 (`wheelbase`)
 
-- `~/vesc_cal.yaml`의 `vesc_to_odom_node:` 아래 `wheelbase: .25`를 1단계의 L로 바꾼다(들여쓰기 유지). f110을 다시 띄운다.
+- `vesc.yaml`의 `vesc_to_odom_node:` 아래 `wheelbase: .25`를 1단계의 L로 바꾼다(들여쓰기 유지). f110을 다시 띄운다.
 - 확인: `ros2 param get /vesc_to_odom_node wheelbase`.
 
 #### 10단계. 최종 확인: 원 한 바퀴 = odom 360°
@@ -249,13 +248,9 @@ EOF
 
 #### 11단계. 반영
 
-1. **Jetson 설치본에 넣기**
-   ```bash
-   cp ~/vesc_cal.yaml ~/f1tenth_ws/src/f1tenth_system/f1tenth_stack/config/vesc.yaml
-   cd ~/f1tenth_ws && colcon build --packages-select f1tenth_stack
-   ```
-   `f110`을 옵션 없이 띄우고 2단계(서보 값)와 4단계(3 m 직진)를 한 번 더 한다.
-2. **저장소에 남기기**: `vesc.yaml`은 이 저장소에 없으므로 1.9 기록표를 채워 PR로 남긴다. 받는 쪽 코드도 고친다.
+1. **`vesc.yaml` 올리기**: 이 저장소의 `vesc.yaml`과 1.9 기록표를 커밋해 올린다. f1tenth_system 설치본은 고치지 않는다
+   (f110은 늘 `vesc_config:=`로 이 파일을 쓴다). f110을 그렇게 띄우고 2단계(서보 값)와 4단계(3 m 직진)를 한 번 더 한다.
+2. **받는 쪽 코드 고치기**: 아래 표대로 고친다.
 
 | 받는 곳 | 고칠 것 | 영역 |
 | --- | --- | --- |
@@ -276,8 +271,8 @@ EOF
 | RB를 눌러도 안 움직인다 (`/commands/servo/position`이 안 나온다) | 조이스틱 동글을 안 꽂았거나 패드가 꺼졌다. `/dev/input/js0`이 없으면 RB 락이 안 풀린다 (2026-11-22에 겪음) | 동글을 꽂고 패드 뒤 스위치 X, 가운데 버튼으로 켠다. `ls /dev/input/js0` → `ros2 topic echo /joy --once`에서 RB를 누르면 `buttons`의 6번째(인덱스 5)가 1. joy 노드는 1초마다 다시 열어서 f110을 다시 띄우지 않아도 된다 |
 | 바퀴는 앞으로 도는데 odom 속도(`linear.x`)가 −다 | f1tenth_system `vesc_ackermann/src/vesc_to_odom.cpp`가 `-state->state.speed`로 부호를 뒤집었다 (2026-11-22에 겪음) | `speed_to_erpm_gain` 부호로는 못 고친다 (명령과 odom이 늘 반대가 된다). f1tenth_system은 부트캠프 공용 저장소라 고치지 않는다 (2026-11-22). 확인 필요: 해결 방법. `-`를 뺀 패치는 Jetson `~/f1tenth_system_backup_1122/`에 있다 (적용 안 함) |
 | 서보 직접 명령으로 주행을 안 한다 | 서보만 움직이는 명령이다 | 주행은 `/drive`에 `speed`를 준다 |
-| yaml을 고쳤는데 그대로다 | f110을 다시 안 띄움, `vesc_config:=` 옵션을 빠뜨림 | `ros2 param get`(1.4)으로 지금 값을 본다 |
-| `f110: command not found` | 노트북에서 쳤다, 또는 SSH 한 줄 실행이라 alias가 없다 | Jetson에 SSH로 들어가서 친다. 한 줄로 할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic "f110 vesc_config:=\$HOME/vesc_cal.yaml"'` |
+| yaml을 고쳤는데 그대로다 | f110을 다시 안 띄움, `vesc_config:=` 옵션을 빠뜨림 (빠뜨리면 f1tenth_system 설치본의 다른 값을 쓴다) | `ros2 param get`(1.4)으로 지금 값을 본다 |
+| `f110: command not found` | 노트북에서 쳤다, 또는 SSH 한 줄 실행이라 alias가 없다 | Jetson에 SSH로 들어가서 친다. 한 줄로 할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic "f110 vesc_config:=\$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml"'` |
 | `Out-of-sync with VESC`, `Invalid end-of-frame character`가 계속 나온다 | VESC 포트를 두 프로그램이 같이 읽는다 (안 꺼진 f110, 다른 SSH 창, VESC Tool) | `ps aux \| grep -E "vesc\|bringup_launch" \| grep -v grep` → `pkill -f vesc_driver_node; pkill -f bringup_launch` → `sudo fuser -v /dev/sensors/vesc`가 비었는지 → f110을 한 번만 띄운다. 그래도 나오면 VESC Tool을 닫고 VESC USB를 다시 꽂고 배터리를 껐다 켠다 |
 | `ackermann_msgs`를 못 찾는다 | 그 터미널에서 source를 안 했다 | `source ~/f1tenth_ws/install/setup.bash` |
 | 조향이 전혀 안 움직인다 | VESC 설정의 Enable Servo Output이 false (2026-11-17에 겪음) | VESC Tool에서 true로 바꾼다 |
@@ -299,24 +294,25 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 
 ### 1.9 기록표
 
-값을 바꿀 때마다 날짜와 함께 고쳐 PR로 남긴다. Jetson의 `vesc.yaml`이 지금 어떤 값인지는 이 표로만 알 수 있다.
+값을 바꿀 때마다 날짜와 함께 고쳐 `vesc.yaml`과 같이 커밋한다. 지금 값은 `bringup/f1_bringup/config/vesc.yaml`에 있고,
+이 표는 그 값을 언제·어떻게 정했는지 남긴다.
 
 | 값 | 출고값 | 지금 값 | 언제·누가·어떻게 |
 | --- | --- | --- | --- |
 | 축거 L [m] | 0.3302 (시뮬 값) | 0.324 | 2026-11-22: 줄자 실측 왼쪽 323.5 mm, 오른쪽 325.0 mm 평균 324.25 mm (좌우 차 1.5 mm) |
-| `speed_to_erpm_gain` | 4614.0 | 4614.0 | 2026-11-17: `+speed`에서 뒤로 감. 2026-11-22: 3단계 받침대에서 `+speed`에 바퀴 앞으로 돎 (부호 유지). odom 속도는 −로 나온다. 원인은 f1tenth_system `vesc_to_odom.cpp`의 `-state->state.speed` (1.7). f1tenth_system은 고치지 않기로 해서 그대로다. 해결 전 |
+| `speed_to_erpm_gain` | 4614.0 | 6200.0 | 2026-11-17: `+speed`에서 뒤로 감. 2026-11-22: 3단계 받침대에서 `+speed`에 바퀴 앞으로 돎 (부호 유지). odom 속도는 −로 나온다. 원인은 f1tenth_system `vesc_to_odom.cpp`의 `-state->state.speed` (1.7). f1tenth_system은 고치지 않기로 해서 그대로다. 해결 전. 2026-11-22 18:22: Jetson 실험 파일에서 6200.0으로 바뀌어 있었다 (확인 필요: 근거) |
 | `steering_angle_to_servo_offset` | 0.5304 | 0.53485 | 2026-11-17 찾음, 2026-11-19 받침대에서 바퀴 곧음 확인. 2026-11-22: 2단계 서보 값 0.53485 일치, 바퀴 곧음. 4단계 바닥 직진 확인 전 |
-| `servo_min` / `servo_max` | 0.15 / 0.85 | `~/vesc_cal.yaml` 0.29 / 0.93, 설치본 0.15 / 0.85 | 2026-11-22 확인: `~/vesc_cal.yaml`에 0.29 / 0.93이 들어 있었다 (언제·왜 바꿨는지 기록 없음). 이 범위와 지금 gain이면 최대 조향 왼쪽 0.174, 오른쪽 0.280 rad. 6단계 전 |
+| `servo_min` / `servo_max` | 0.15 / 0.85 | 0.29 / 0.93 | 2026-11-22 확인: Jetson 실험 파일(`~/vesc_cal.yaml`)에 0.29 / 0.93이 들어 있었다 (언제·왜 바꿨는지 기록 없음). 이 범위와 지금 gain이면 최대 조향 왼쪽 0.174, 오른쪽 0.280 rad. 6단계 전 |
 | δ_left / δ_right [rad] (D_in, D_out) | 0.313 / 0.263 (출고값으로 계산) | | |
-| `steering_angle_to_servo_gain` | −1.2135 | −1.41 | 2026-11-22 확인: `~/vesc_cal.yaml`과 설치본 모두 −1.41 (언제·왜 바꿨는지 기록 없음). 8단계 전 |
-| odom `wheelbase` | 0.25 | `~/vesc_cal.yaml` 0.324, 설치본 0.33 | 2026-11-22: 1단계 L로 `~/vesc_cal.yaml`만 바꿈. 설치본(f1tenth_system `vesc.yaml`)은 11단계에서 |
+| `steering_angle_to_servo_gain` | −1.2135 | −1.41 | 2026-11-22 확인: Jetson 실험 파일과 설치본 모두 −1.41 (언제·왜 바꿨는지 기록 없음). 8단계 전 |
+| odom `wheelbase` | 0.25 | 0.324 | 2026-11-22: 1단계 L로 바꿈 |
 | 원 한 바퀴 odom 회전 (왼쪽 / 오른쪽) | | | |
 | 모터 | 기본 모터 | 기본 모터 | 시연 모터로 바꾸면 5단계를 다시 한다 |
 
 ### 1.10 진행 상황
 
-마지막 갱신 2026-11-22. 이어서 하는 사람은 "다음" 단계부터 한다. 실험 값은 Jetson `~/vesc_cal.yaml`에 있다
-(이번 작업 시작 전 백업 `~/vesc_cal_1122_1644.yaml`).
+마지막 갱신 2026-11-22. 이어서 하는 사람은 "다음" 단계부터 한다. 값은 `bringup/f1_bringup/config/vesc.yaml`에 있다
+(2026-11-22에 Jetson `~/vesc_cal.yaml`을 옮겨 왔다. 그 전 백업은 Jetson `~/vesc_cal_1122_1644.yaml`, `~/vesc_cal_1122_1822.yaml`).
 
 | 단계 | 상태 | 결과·남은 일 |
 | --- | --- | --- |
@@ -324,10 +320,10 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 | 2 가운데 | 완료 (11-22) | `/commands/servo/position` = 0.53485 = offset, 앞바퀴 곧음 |
 | 3 부호 | 조향·모터 완료 (11-22), **odom 부호 문제 남음** | +0.2에 왼쪽, `speed` +1.0에 앞 (`speed_to_erpm_gain` +4614 유지). odom 속도는 −로 나온다 (1.7). f1tenth_system은 고치지 않기로 해서 해결 방법을 정해야 한다. 4단계는 odom을 안 써서 먼저 해도 된다 |
 | 4 직진 | **다음** | offset 0.53485에서 시작 |
-| 5 거리 | 전 | 시연 모터를 단 뒤 |
-| 6 좌우 끝 | 전 | `~/vesc_cal.yaml`의 servo 0.29 / 0.93 출처 확인 필요 (1.9) |
+| 5 거리 | 전 | 시연 모터를 단 뒤. `speed_to_erpm_gain`이 6200.0으로 바뀌어 있다 (근거 확인 필요, 1.9) |
+| 6 좌우 끝 | 전 | servo 0.29 / 0.93 출처 확인 필요 (1.9) |
 | 7, 8 | 전 | gain −1.41 출처 확인 필요 (1.9) |
-| 9 odom 축거 | 값 넣음 (11-22) | `~/vesc_cal.yaml` `wheelbase: 0.324`. 설치본은 0.33 그대로 (11단계에서 반영). 10단계에서 확인 |
+| 9 odom 축거 | 값 넣음 (11-22) | `vesc.yaml` `wheelbase: 0.324`. 10단계에서 확인 |
 | 10, 11 | 전 | |
 
 - 11-22 끝날 때 배터리 10.5 V였다. 바닥 주행(4단계) 전에 완충 배터리로 바꾼다. 바꾸면 f110을 다시 띄운다.
