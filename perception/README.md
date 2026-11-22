@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `f1_perception` | `lane_detection_node` | 영상 → 노란색 마스크(HSV) → 바닥 좌표 → 좌/우 선 → 중앙선 |
 | | `check_mask` | 사진 파일로 노란색 범위 확인 (ROS 노드 아님) |
+| | `sim_camera_node` | **시뮬 전용** 가상 카메라. 시뮬 차 위치에서 찍힐 바닥 영상을 바닥 그림으로 계산해 같은 토픽으로 낸다 (README 5장 시뮬레이터). 덕트(둥근 관)와 박스는 세워서 덧그린다. 지연·픽셀 잡음은 `config/sim_camera.yaml` (0이면 끔) |
 
 **입력** `/flir_camera/image_raw` (sensor_msgs/Image, `bayer_rggb8`, 1920×1200, 약 37 fps)
 **출력** `/perception/lane_center` (nav_msgs/Path, frame `base_link`, 차선을 찾았을 때만)

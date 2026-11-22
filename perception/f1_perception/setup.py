@@ -24,6 +24,7 @@ setup(
         'console_scripts': [
             'lane_detection_node = f1_perception.lane_detection_node:main',
             'check_mask = f1_perception.check_mask:main',
+            'sim_camera_node = f1_perception.sim_camera_node:main',
         ],
     },
 )
