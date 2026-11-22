@@ -141,8 +141,8 @@ class ReactiveFollowGap(Node):
         self.last_marker_time = None
 
         # --- 차량 제원 (Traxxas Slash 4x4 Premium, F1TENTH) -----------
-        # 시뮬 sim.yaml의 lf + lr = 0.15875 + 0.17145와 같다.
-        self.wheelbase = 0.3302          # 앞뒤 축간 거리 [m]
+        # 2026-11-22 실차 줄자 실측. vehicle.yaml wheelbase_m과 같다 (시뮬 sim.yaml lf + lr = 0.3302).
+        self.wheelbase = 0.324           # 앞뒤 축간 거리 [m]
         self.car_half_width = 0.155      # 차폭 0.31 m (sim.yaml width)의 절반 [m]
         # 장애물 확장/버블에 차폭 절반 외에 더 남길 여유 [m]. 통과할 길의 폭이
         # 2 * (car_half_width + side_margin)보다 좁으면 Gap에서 사라진다.
