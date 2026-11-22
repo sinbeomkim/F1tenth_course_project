@@ -18,7 +18,7 @@ f1tenth_wall_gap_follow/          (colcon workspace의 src/ 안에 clone한다)
 │                         wall_follow      LiDAR 벽 따라가기 (수업 코드, 시연에는 안 씀)
 │                         f1_control       레이스라인 추종, 차선 추종 (Pure Pursuit)
 ├── localization/  로컬   f1_localization  라이다 SLAM 맵, 위치추정 launch, 카메라 테이프를 맵에 옮기기(extrinsic)
-├── bringup/       실행   f1_bringup       전체 실행 launch 1개 + 차량 상수 vehicle.yaml
+├── bringup/       실행   f1_bringup       전체 실행 launch 1개 + 차량 상수 vehicle.yaml + VESC 설정 vesc.yaml
 ├── resources/     맵(maps/)과 레이스라인(raceline/) 파일
 ├── install_scripts/  Jetson 처음 설치 스크립트
 └── docs/          보정, 맵과 레이스라인 절차, 수업 원본 안내
@@ -145,8 +145,9 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 
 - `f110`은 Jetson `.bashrc`의 alias다: `cd ~/f1tenth_ws` → `source install/setup.bash` → `ros2 launch f1tenth_stack bringup_launch.py`.
   실행 뒤 그 터미널의 현재 폴더가 `~/f1tenth_ws`로 바뀐다.
-- 설치본 설정을 쓰므로 `~/f1tenth_ws/src/.../vesc.yaml`을 고친 뒤에는 `colcon build --packages-select f1tenth_stack`을 해야 반영된다.
-  조향 보정 중에는 빌드 없이 `f110 vesc_config:=$HOME/vesc_cal.yaml`로 실험용 설정을 쓴다 ([docs/calibration.md](docs/calibration.md) 1장).
+- VESC 설정(조향·속도·odom 보정값)은 이 저장소의 `bringup/f1_bringup/config/vesc.yaml`이다. 빌드 없이 f110에 넘긴다
+  ([docs/calibration.md](docs/calibration.md) 1.4): `f110 vesc_config:=$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml`.
+  옵션 없이 띄우면 f1tenth_system 설치본의 다른 값을 쓴다. 설치본은 고치지 않는다.
 - SSH 한 줄로 실행할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic f110'`. alias는 대화형 셸에서만 불러와진다.
 - 처음 주행 전에 `ros2 topic info /drive`의 Publisher count가 1(drive_selector)인지 본다. 2 이상이면 `/drive`를 내는 노드가 또 있다.
 
@@ -199,7 +200,7 @@ python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   
 | 제어: gap follow, 차선·레이스라인 추종 | `control/` | 김나원 |
 | 로컬라이제이션: SLAM 맵, 테이프 맵, particle filter | `localization/`, `resources/maps/` | 김민재 |
 | 실행·차량 상수, 문서, 설정 | `bringup/`, `docs/`, `install_scripts/` | 김신범 |
-| 조향·VESC 보정 | Jetson `vesc.yaml` | 김민재 |
+| 조향·VESC 보정 | `bringup/f1_bringup/config/vesc.yaml` | 김민재 |
 | 샤시 설계·3D 프린트·모터 장착 | 차량 | 김나원 |
 | 카메라–LiDAR 보정 (내부값, extrinsic) | `camera_info.yaml`, `vehicle.yaml` | 조예은, 김신범 |
 
