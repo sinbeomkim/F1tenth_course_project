@@ -1,0 +1,10 @@
+image: demo_track.png
+mode: trinary
+resolution: 0.025
+origin:
+- -11.2555
+- -3.8112
+- 0.0
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
