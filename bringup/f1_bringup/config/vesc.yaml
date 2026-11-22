@@ -1,0 +1,64 @@
+# VESC 드라이버(f1tenth_stack) 설정. 이 차의 조향·속도·odom 보정값은 이 파일이 원본이다.
+# 실행: f110 vesc_config:=$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml (빌드 필요 없음)
+# 옵션 없이 f110을 띄우면 f1tenth_system 설치본(다른 값)을 쓴다. 설치본은 고치지 않는다.
+# 값을 바꾸면 docs/calibration.md 1.9 기록표도 같이 고쳐 커밋한다. 형식은 f1tenth_system f1tenth_stack/config/vesc.yaml과 같다.
+/**:
+  # general parameters shared by all vesc-related nodes
+  ros__parameters:
+    # erpm (electrical rpm) = speed_to_erpm_gain * speed (meters / second) + speed_to_erpm_offset
+    # 부호: 2026-11-22 3단계 받침대에서 +speed에 바퀴 앞으로 돎. 확인 필요: 6200의 근거 (2026-11-22 18:22에 4614에서 바뀜)
+    speed_to_erpm_gain: 6200.0
+    speed_to_erpm_offset: 0.0
+
+    # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
+    # 확인 필요: gain 출처 기록 없음 (출고값 -1.2135). 8단계에서 잰다
+    steering_angle_to_servo_gain: -1.41
+    # 2026-11-17 찾음, 2026-11-22 받침대에서 바퀴 곧음 확인. 4단계(바닥 직진) 전
+    steering_angle_to_servo_offset: 0.53485
+
+    port: /dev/sensors/vesc
+    duty_cycle_min: 0.0
+    duty_cycle_max: 0.0
+    current_min: 0.0
+    current_max: 100.0
+    brake_min: -20000.0
+    brake_max: 200000.0
+    speed_min: -23250.0
+    speed_max: 23250.0
+    position_min: 0.0
+    position_max: 0.0
+    # 확인 필요: 출처 기록 없음 (출고값 0.15 / 0.85). gain이 음수라 servo_min이 왼쪽 끝. 6단계에서 잰다
+    servo_min: 0.29
+    servo_max: 0.93
+
+# No longer needed, all parameters are shared
+# ackermann_to_vesc_node:
+#   ros__parameters:
+
+vesc_to_odom_node:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    # publish odom to base link tf
+    publish_tf: true
+    use_servo_cmd_to_calc_angular_velocity: true
+    # 2026-11-22 줄자 실측: 왼쪽 323.5 mm, 오른쪽 325.0 mm 평균 (docs/calibration.md 1단계). vehicle.yaml wheelbase_m과 같게 둔다
+    wheelbase: 0.324
+
+# No longer needed, all parameters are shared
+# vesc_driver:
+#   ros__parameters:
+
+throttle_interpolator:
+  ros__parameters:
+    rpm_input_topic: commands/motor/unsmoothed_speed
+    rpm_output_topic: commands/motor/speed
+    servo_input_topic: commands/servo/unsmoothed_position
+    servo_output_topic: commands/servo/position
+
+    # servo smoother - limits acceleration and smooths anything above limit
+    max_acceleration: 2.5 # meters/second^2
+    throttle_smoother_rate: 75.0 # messages/sec
+    # servo smoother - limits rotation speed and smooths anything above limit
+    max_servo_speed: 3.2 # radians/second
+    servo_smoother_rate: 75.0 # messages/sec
