@@ -1,8 +1,9 @@
 """카메라 구간 판단과 주행 방식 선택 규칙을 확인한다."""
 
 import numpy as np
+import pytest
 
-from f1_planning.drive_selector_node import section_step, select, walls_beside
+from f1_planning.drive_selector_node import section_step, select, speed_limit, walls_beside
 
 ANGLES = np.linspace(-2.618, 2.618, 1665)   # 300도 LiDAR
 ALL = {'gap': True, 'raceline': True, 'lane': True}
@@ -68,3 +69,18 @@ def test_camera_section_without_raceline_never_uses_gap():
     assert pick(camera_section=True, raceline=False, lane_ok=False)[0] == 'stop'
     assert pick(camera_section=True, camera_mode='section')[0] == 'lane'
     assert pick(camera_section=True, camera_mode='section', lane_ok=False)[0] == 'stop'
+
+
+@pytest.mark.parametrize('speed, camera, lane, expected', [
+    (4.5, False, True, 2.0),     # 라이다 구간 + 테이프 보임 (카메라 구간 바로 앞) → 상한
+    (1.5, False, True, 1.5),     # 상한보다 느리면 그대로
+    (4.5, False, False, 4.5),    # 테이프 안 보임 → 그대로
+    (4.5, True, True, 4.5),      # 카메라 구간 안 → 그대로
+    (-1.0, False, True, -1.0),   # 후진은 그대로
+])
+def test_speed_limit_only_before_camera_section(speed, camera, lane, expected):
+    assert speed_limit(speed, camera, lane, 2.0) == expected
+
+
+def test_speed_limit_off_when_cap_is_zero():
+    assert speed_limit(4.5, False, True, 0.0) == 4.5

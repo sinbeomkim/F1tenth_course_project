@@ -19,6 +19,10 @@
                    gap follow는 넓은 빈 공간으로 차를 끌고 가기 때문이다. 차선도 없으면 정지.
     카메라 구간 판단 (section_step): 양옆 다 비고 + 차선이 보이면 들어가고, 양옆 다 벽이면
                    나온다. 한쪽만 보이면 그대로. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
+    속도 상한 (speed_limit): 라이다 구간에서 노란 테이프(차선)가 보이면 = 카메라 구간 바로 앞이면
+                   속도를 lane_ahead_speed_mps 이하로 자른다. 빠르게 들어가면 구간 판단이 바뀌기 전까지
+                   gap follow가 벽 없는 곳에서 차를 차선 밖으로 돌린다. 카메라 구간 안에서는 자르지 않는다.
+                   lane_ahead_speed_mps가 0이면 끈다.
 """
 
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -90,14 +94,20 @@ def select(*, camera_section, camera_mode, overriding, lane_ok, offset_m, fresh,
 # 노드
 # =====================================================================
 
+def speed_limit(speed, camera_section, lane_seen, cap) -> float:
+    """카메라 구간 밖에서 차선이 보이면 속도를 cap 이하로. cap이 0 이하면 끔. 구간 안, 차선 안 보임, 후진은 그대로."""
+    return min(speed, cap) if cap > 0 and lane_seen and not camera_section else speed
+
+
 PARAMS = {
     'camera_mode': 'guard',     # guard | section
+    'lane_ahead_speed_mps': 3.0,
     'guard_enter_m': 0.15,
     'guard_exit_m': 0.05,
     'lane_timeout_s': 0.5,
     'cmd_timeout_s': 0.2,
     'wall_near_m': 0.20,
-    'wall_far_m': 1.00,
+    'wall_far_m': 1.30,
     'wall_along_m': 0.50,
     'wall_min_points': 3,
     'switch_hold_s': 0.2,
@@ -120,6 +130,7 @@ class DriveSelectorNode(Node):
         self.camera_section, self.since_s = False, None
         self.overriding = False
         self.mode = None
+        self.limiting = False                        # 카메라 구간 앞 속도 상한이 걸려 있는지 (로그용)
 
         self.pub_drive = self.create_publisher(AckermannDriveStamped, '/drive', 10)
         self.pub_mode = self.create_publisher(String, '/planning/drive_mode', 10)
@@ -156,11 +167,22 @@ class DriveSelectorNode(Node):
             self.get_logger().info(f'주행 방식: {self.mode} → {mode}')
             self.mode = mode
 
+        limiting = p['lane_ahead_speed_mps'] > 0 and lane_seen and not self.camera_section
+        if limiting != self.limiting:
+            self.get_logger().info(f"차선 보임: 속도 상한 {p['lane_ahead_speed_mps']} m/s" if limiting
+                                   else '속도 상한 해제')
+            self.limiting = limiting
+
         out = AckermannDriveStamped()
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = 'base_link'
-        if mode != 'stop':
-            out.drive = self.cmd[mode][0].drive         # 'stop'이면 조향 0, 속도 0
+        if mode != 'stop':                              # 'stop'이면 조향 0, 속도 0
+            cmd = self.cmd[mode][0].drive               # 받은 메시지는 고치지 않고 값만 옮긴다
+            out.drive.steering_angle = cmd.steering_angle
+            out.drive.steering_angle_velocity = cmd.steering_angle_velocity
+            out.drive.speed = speed_limit(cmd.speed, self.camera_section, lane_seen, p['lane_ahead_speed_mps'])
+            out.drive.acceleration = cmd.acceleration
+            out.drive.jerk = cmd.jerk
         self.pub_drive.publish(out)
         self.pub_mode.publish(String(data=mode))
 
