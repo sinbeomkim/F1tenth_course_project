@@ -2,6 +2,9 @@
 /**:
   ros__parameters:
     lookahead_m: 0.90         # 목표점 거리. 인지의 view_min_m~view_max_m 안이어야 한다. 흔들리면 늘리고, 커브 안쪽을 덜 물면 줄인다
-    speed_mps: 1.7            # 카메라가 운전할 때 속도. 실차는 이보다 느리면 모터가 덜컹거렸다
-    lost_timeout_s: 0.5       # 중앙선이 이보다 오래 안 오면 명령을 멈춘다
+    speed_mps: 2.0            # 카메라가 운전할 때 속도. 실차 기본 모터는 1.7보다 느리면 덜컹거렸다
+    lost_timeout_s: 0.5       # 중앙선이 이보다 오래 안 오면 명령을 멈춘다 (판단이 다른 제어기로 넘긴다)
+    straight_after_s: 0.2     # 중앙선이 이보다 오래 안 오면 핸들을 편다 (구간 출구에서 테이프가 끝날 때). 영상 15 Hz면 3장
+    compensate_latency: true  # 사진을 찍은 뒤 차가 움직인 만큼 중앙선을 odom으로 옮겨 쓴다 (지연 보정). 실차에서 끄고 켜며 비교
+                              # odom 토픽과 기준점(odom_point)은 race.launch.py가 넘긴다 (시뮬 무게중심, 실차 뒤축)
     rate_hz: 30.0
