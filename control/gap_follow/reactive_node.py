@@ -166,7 +166,7 @@ class ReactiveFollowGap(Node):
         # 으로 바꾸고, vesc_driver가 [servo_min, servo_max]로 자른다. 그 밖의
         # 명령은 말없이 잘리므로, 노드가 그보다 큰 각을 믿고 계산하면 Pure
         # Pursuit와 휩쓸림 검사가 실제로 안 나오는 조향을 전제로 돈다.
-        # 아래 네 값은 f1tenth_stack/config/vesc.yaml과 같아야 한다. 서보
+        # 아래 네 값은 bringup/f1_bringup/config/vesc.yaml과 같아야 한다. 서보
         # 보정(offset/gain)을 바꾸면 여기도 같이 바꾼다.
         # gain이 음수라 servo_min 쪽이 왼쪽이다. 기본값이면
         #     왼쪽  (0.5304 - 0.15) / 1.2135 = 0.313 rad (17.9도)

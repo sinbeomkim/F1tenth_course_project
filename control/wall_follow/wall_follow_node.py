@@ -74,7 +74,7 @@ class WallFollow(Node):
         self.lookahead_distance = 1.0  # 현재 자세로 전진한다고 가정할 예측 거리 [m]
 
         # 차량의 최대 조향각과 PID 항의 안전 제한값이다.
-        # 실차(Traxxas Slash 4x4)는 f1tenth_stack/config/vesc.yaml의 서보 매핑
+        # 실차(Traxxas Slash 4x4)는 bringup/f1_bringup/config/vesc.yaml의 서보 매핑
         # servo = -1.2135 * angle + 0.5304 이 [0.15, 0.85]로 잘리므로 그 밖은
         # 바퀴에 안 나온다. 서보 보정값을 바꾸면 아래 두 값도 다시 계산한다.
         self.max_left_steering = 0.313   # (0.5304 - 0.15) / 1.2135 [rad]

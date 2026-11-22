@@ -13,6 +13,6 @@
 - 지연 보정: 인지 지연(시뮬 측정 0.15~0.2 s)만큼 늦게 꺾어 카메라 구간에서 약 2초 주기로 출렁이던 것(위아래 0.37 m)을
   0.05 m로 줄였다. 화면 녹화 부하에서도 같다 (2026-11-22 시뮬). 실차에서는 `/odom`의 회전량이 맞아야 하므로
   [calibration.md](../docs/calibration.md) 1장 9단계(odom 축거)를 먼저 한다.
-- 조향 한계는 노드가 자르지 않는다. 실차에서는 VESC 설정(`vesc.yaml`)이 서보 범위로 자른다 ([docs/calibration.md](../docs/calibration.md) 1장).
+- 조향 한계는 노드가 자르지 않는다. 실차에서는 VESC 설정(`bringup/f1_bringup/config/vesc.yaml`)이 서보 범위로 자른다 ([docs/calibration.md](../docs/calibration.md) 1장).
 - 테스트: `colcon test --packages-select f1_control` (타원 레이스라인을 자전거 모델로 한 바퀴, 장애물 양보, 위치 이상)
 - gap follow 시뮬 회귀: `python3 gap_follow/test/sim_regression.py` (사용법은 파일 맨 위). gap follow를 고치면 결과를 PR에 적는다.
