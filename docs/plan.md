@@ -120,6 +120,7 @@ LiDAR가 차의 어디에 있는지는 `vehicle.yaml`(`lidar_x_m`)로 안다. �
 3. **실차 gap follow (2단계)**: `race.launch.py mode:=car`. 시연 모터로 바꾼 뒤 `min_speed`(지금 1.7, "이보다 느리면 덜컹")를 다시 확인한다.
    끝 기준: 파이프·박스 구간 3바퀴 무충돌. 그때의 `max_speed`와 평균 속도를 PR에 적고 `field/` 태그를 붙였다.
 4. **차선 추종 (3단계)**: `lane_follow.yaml`의 `lookahead_m`(인지의 `view_min_m`~`view_max_m` 안), `speed_mps`.
+   지연 보정(`compensate_latency`)은 `/odom`을 쓰므로 calibration.md 1장 9단계(odom 축거) 뒤에 켜고 끄며 비교한다.
    끝 기준: 카메라 구간을 테이프를 밟지 않고 3번 연속 지난다.
 5. **레이스라인 추종 (5단계)**: `raceline_follow.yaml`의 `speed_scale` 0.4부터 올린다. 흔들리면 `lookahead_time_s`를 늘린다.
    끝 기준: 3바퀴 무충돌, 랩타임이 3단계보다 빠르다. `blocked`가 장애물 앞에서만 뜬다.

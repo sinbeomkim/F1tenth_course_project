@@ -327,9 +327,11 @@ LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrin
 > **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
 > 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
 
-1. **장착**: 수업 차는 FLIR Blackfly S가 마운트에 고정돼 있다 (IRCV 3주차 기준 렌즈 높이 약 0.18 m, pitch 약 −4°로 거의 수평).
-   마운트를 바꾸지 않는다. 바꾸면 extrinsic을 다시 구해야 한다. 이 높이에서는 **차 앞 약 2 m까지만** 쓸 만하다
-   (멀수록 1 px이 덮는 바닥이 넓어져 흐려진다. 수업 슬라이드: 0.5 m에서 1.3 mm/px, 2.5 m에서 3.3 cm/px).
+1. **장착**: 우리 차는 캠 마운트 v3(LiDAR 위, 카메라 받침 25°)를 쓴다. 설계상 렌즈는 바닥에서 약 0.24 m,
+   아래로 25°다 (`vehicle.yaml` 가정값). 수업 차(높이 약 0.18 m, pitch 약 −4°로 거의 수평)보다 아래를 봐서
+   화면 위쪽에 로비 배경·조명 반사가 덜 들어간다. 장착을 끝낸 뒤에는 마운트를 건드리지 않는다. 움직이면 extrinsic을
+   다시 구한다. **차 앞 약 2 m까지만** 쓴다 (멀수록 1 px이 덮는 바닥이 넓어져 흐려진다).
+   화면 아래쪽에 차 앞 범퍼가 찍히면 그 거리까지 `view_min_m`을 올린다.
 2. **내부값**: 시작값으로 수업 카메라의 `ost.yaml`을 `perception/f1_perception/config/camera_info.yaml`에 넣어 두었다
    (fx 1044.3, fy 1040.7, cx 967.3, cy 592.0, k1 −0.326). 같은 기종이라도 한 대마다 조금 다르므로 우리 카메라로 다시 잰다.
    체커보드를 화면 구석구석, 여러 기울기로 보여 준다.
@@ -389,7 +391,7 @@ ros2 run f1_perception check_mask 사진1.jpg 사진2.jpg --config perception/f1
 | 값 | 넣을 곳 | 지금 (가정값) |
 | --- | --- | --- |
 | 노란 테이프 사이 간격 (두 테이프 중심 사이) | `lane_detection.yaml` `lane_width_m` | 0.80 (수업 트랙 실측) |
-| 파이프 통로 폭의 절반보다 조금 큰 값 | `drive_selector.yaml` `wall_far_m` | 1.00 |
+| 파이프 통로 폭의 절반 + 0.5 (차가 치우쳐도 양옆 벽을 보게) | `drive_selector.yaml` `wall_far_m` | 1.30 (통로 1.6 m 가정) |
 | 차선 폭에 맞춘 개입 기준 | `drive_selector.yaml` `guard_enter_m`, `guard_exit_m` | 0.15, 0.05 |
 | 차폭 | `vehicle.yaml` `car_width_m` | 0.31 |
 | 뒤축 → LiDAR | `vehicle.yaml` `lidar_x_m`, f1tenth_stack bringup의 base_link→laser TF | 0.275 (TF 0.27) |

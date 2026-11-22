@@ -41,6 +41,7 @@ LiDAR /scan ──────────────────────�
 | 토픽 | 타입 | 내는 노드 | 뜻 |
 | --- | --- | --- | --- |
 | `/perception/lane_center` | `nav_msgs/Path` | lane_detection | 차선 중앙선 (base_link 기준). 차선을 찾았을 때만 |
+| `/odom` | `nav_msgs/Odometry` | vesc_to_odom (f1tenth_stack) | 바퀴·조향으로 계산한 차 움직임 (뒤축 기준). lane_follow 지연 보정이 쓴다. 시뮬은 `/ego_racecar/odom` |
 | `/pf/pose/odom` | `nav_msgs/Odometry` | particle_filter | 맵 좌표 차 위치 (LiDAR 위치 기준). 시뮬은 `/ego_racecar/odom` |
 | `/control/gap_drive` | `ackermann_msgs/AckermannDriveStamped` | reactive_node | gap follow 명령 (launch가 `/drive`를 바꿔 연결) |
 | `/control/raceline_drive` | 〃 | raceline_follow | 레이스라인 명령. 쓸 수 없으면 안 낸다 |
@@ -60,7 +61,10 @@ LiDAR /scan ──────────────────────�
 | 카메라 구간, 레이스라인이 없거나 `camera_mode: section` | 차선 추종. 차선도 없으면 정지 (벽 없는 곳에서 gap follow는 빈 공간으로 간다) |
 
 레이스라인을 쓸 수 없는 때: 위치추정이 끊김, 레이스라인에서 0.5 m 넘게 벗어남, 경로 앞에 장애물.
-카메라 구간 판단: 차 양옆 1 m 안에 벽이 없고 차선이 보이면 들어가고, 양옆에 벽이 다시 보이면 나온다.
+카메라 구간 판단: 차 양옆 1.3 m(`wall_far_m`) 안에 벽이 없고 차선이 보이면 들어가고, 양옆에 벽이 다시 보이면 나온다.
+속도 상한: 라이다 구간에서 노란 테이프가 보이면(카메라 구간 바로 앞) 속도를 `lane_ahead_speed_mps`(3.0 m/s) 이하로
+자른다. 0이면 끈다. 카메라 구간 안에서는 자르지 않는다 (차선 추종 속도 그대로).
+차선 추종은 중앙선이 0.2 s 넘게 안 오면(구간 출구에서 테이프가 끝날 때) 핸들을 펴고, 0.5 s 넘게 안 오면 명령을 멈춘다.
 자세한 규칙은 `planning/f1_planning/f1_planning/drive_selector_node.py` 맨 위.
 
 ## 4. 설치와 빌드
@@ -85,6 +89,12 @@ source install/setup.bash                  # 새 터미널마다
   우리 차를 움직일 수 있다 (수업 `drive_node`가 `/drive` 발행자 수를 검사하는 이유). Jetson과 우리 노트북의 `~/.bashrc`에
   같은 번호를 넣고 새 터미널을 연다: `export ROS_DOMAIN_ID=<번호>` (0~101). 우리 차 번호: `TODO(김신범)`, 다른 팀과 겹치지 않게 정한다.
   노트북에서 `rviz2`로 차의 토픽을 볼 때도 이 번호가 같아야 한다.
+- **카메라 영상이 노드 사이에서 빠지지 않게** Jetson과 노트북 모두 ROS를 띄우는 터미널에서 아래를 둔다 (`~/.bashrc`, zsh면 `~/.zshrc`).
+  기본 설정에서는 1920×1200 영상이 같은 컴퓨터 안에서도 UDP 조각으로 가다 버려진다 (2026-11-21 측정: 실차 bayer 37 Hz 20%,
+  시뮬 bgr8 40% 손실, 연속 최대 0.5초 → 차선 추종이 끊김). 이 설정으로 0%다. 이유와 숫자는 그 xml 머리말.
+  ```bash
+  export FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/fastdds_large_images.xml
+  ```
 
 ## 5. 실행
 
@@ -94,7 +104,19 @@ source install/setup.bash                  # 새 터미널마다
 ros2 launch f1tenth_gym_ros gym_bridge_launch.py                           # 터미널 1
 ros2 launch f1_bringup race.launch.py mode:=sim                            # 터미널 2: gap follow만
 ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/track.csv   # 레이스라인까지
+ros2 launch f1_bringup race.launch.py mode:=sim camera:=true \
+    sim_floor:=$HOME/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/demo_track_floor.yaml   # 가상 카메라로 카메라 구간까지
+
+# 위를 한 번에: 시뮬 + RViz + 주행(가상 카메라) + 기록기 + 중앙선 Hz + 카메라 화면 (터미널 하나)
+ros2 launch f1_bringup sim_test.launch.py            # Ctrl+C 한 번으로 끝. 기록은 ~/sim_runs/run_<날짜_시간>.csv
+python3 ~/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/analyze_run.py ~/sim_runs/<기록>.csv   # 요약
 ```
+
+- 시연 트랙 모양 시뮬 맵: `resources/maps/sim/` (`make_demo_track.py`로 만든다, 크기는 가정값).
+  벽은 바닥에 눕힌 지름 0.30 m 덕트(12인치 가정, LiDAR 평면 0.174 m와 카메라 0.24 m보다 높다). 통로 폭 1.6 m는 덕트 안쪽 면 사이. 시뮬이 이 맵을 쓰려면
+  `~/f1sim_C/f1tenth_gym_ros/config/sim.yaml`의 `map_path`를 그 폴더의 `demo_track`(확장자 없이 절대 경로)로 둔다.
+- `camera:=true`는 시뮬에서 가상 카메라(`f1_perception` `sim_camera_node`)가 바닥 그림으로 영상을 만들고,
+  실차와 같은 `lane_detection`(HSV)이 그 영상을 받는다. `sim_floor`는 시뮬 맵과 같은 트랙의 `*_floor.yaml`이어야 한다.
 
 **실차** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
 
