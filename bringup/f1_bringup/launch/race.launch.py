@@ -3,6 +3,7 @@
     # 시뮬: f1tenth_gym_ros를 먼저 띄운다
     ros2 launch f1_bringup race.launch.py mode:=sim
     ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/traj_race_cl.csv
+    ros2 launch f1_bringup race.launch.py mode:=sim camera:=true sim_floor:=/절대/경로/demo_track_floor.yaml
 
     # 실차: f1tenth_stack bringup과 위치추정(f1_localization localize.launch.py)을 먼저 띄운다
     ros2 launch f1_bringup race.launch.py mode:=car raceline_csv:=/절대/경로/... camera:=true
@@ -14,6 +15,9 @@
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     camera_mode   guard | section (판단 규칙, planning/f1_planning/config/drive_selector.yaml)
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
+    sim_floor     mode:=sim camera:=true일 때 필수. 시뮬 맵과 같은 트랙의 *_floor.yaml (resources/maps/sim).
+                  가상 카메라(f1_perception sim_camera_node)가 영상을 만들고, lane_detection의 바닥 보정과
+                  차선 폭은 vehicle.yaml 카메라 장착값과 이 파일로 계산해 덮어쓴다
 """
 
 import os
@@ -25,6 +29,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 POSE = {'sim': ('/ego_racecar/odom', 'cog'), 'car': ('/pf/pose/odom', 'lidar')}
+# 차선 추종 지연 보정용 odom (자주 오고 부드러운 것): 시뮬은 무게중심, 실차 VESC odom은 뒤축(base_link)
+ODOM = {'sim': ('/ego_racecar/odom', 'cog'), 'car': ('/odom', 'rear_axle')}
 
 
 def config(package, name):
@@ -33,7 +39,7 @@ def config(package, name):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'raceline_csv', 'camera', 'camera_mode', 'image_topic')}
+           for name in ('mode', 'raceline_csv', 'camera', 'camera_mode', 'image_topic', 'sim_floor')}
     if arg['mode'] not in POSE:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -54,12 +60,26 @@ def launch_setup(context):
                         {'raceline_csv': arg['raceline_csv'], 'pose_point': pose_point}],
             remappings=[('/pf/pose/odom', pose_topic)]))
     if arg['camera'] == 'true':
+        detection = [config('f1_perception', 'lane_detection.yaml')]
+        if arg['mode'] == 'sim':
+            # 시뮬에는 카메라가 없다: 가상 카메라가 바닥 그림으로 영상을 만든다
+            if not arg['sim_floor']:
+                raise RuntimeError('mode:=sim camera:=true에는 sim_floor:=<..._floor.yaml>이 필요하다')
+            from f1_perception.sim_camera_node import lane_detection_overrides
+            detection.append(lane_detection_overrides(vehicle, config('f1_perception', 'camera_info.yaml'),
+                                                      arg['sim_floor']))
+            nodes.append(Node(package='f1_perception', executable='sim_camera_node', name='sim_camera',
+                              output='screen',
+                              parameters=[vehicle, config('f1_perception', 'sim_camera.yaml'),
+                                          {'floor_yaml': arg['sim_floor']}],
+                              remappings=[('/flir_camera/image_raw', arg['image_topic'])]))
         nodes += [
             Node(package='f1_perception', executable='lane_detection_node', name='lane_detection', output='screen',
-                 parameters=[config('f1_perception', 'lane_detection.yaml')],
+                 parameters=detection,
                  remappings=[('/flir_camera/image_raw', arg['image_topic'])]),
             Node(package='f1_control', executable='lane_follow_node', name='lane_follow', output='screen',
-                 parameters=[vehicle, config('f1_control', 'lane_follow.yaml')]),
+                 parameters=[vehicle, config('f1_control', 'lane_follow.yaml'), {'odom_point': ODOM[arg['mode']][1]}],
+                 remappings=[('/odom', ODOM[arg['mode']][0])]),
         ]
     return nodes
 
@@ -71,5 +91,6 @@ def generate_launch_description():
         DeclareLaunchArgument('camera', default_value='false'),
         DeclareLaunchArgument('camera_mode', default_value='guard'),
         DeclareLaunchArgument('image_topic', default_value='/flir_camera/image_raw'),
+        DeclareLaunchArgument('sim_floor', default_value=''),
         OpaqueFunction(function=launch_setup),
     ])
