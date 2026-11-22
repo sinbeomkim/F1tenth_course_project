@@ -1,6 +1,7 @@
 # F1TENTH 차량 상수 (Traxxas Slash 4x4 Premium, VESC MkVI, Jetson Orin Nano). 우리 노드는 launch에서 이 파일을 받는다.
-# 예외: gap_follow, wall_follow(수업 시작 코드)는 아직 노드 안에 같은 값이 있다. 여기를 바꾸면 그쪽도 맞춘다.
-# 좌표 기준: base_link = 뒷바퀴 축 중심 (x 앞, y 왼쪽). 조향 한계는 여기 없다 (VESC가 정한다, docs/calibration.md).
+# 예외: gap_follow, wall_follow(수업 시작 코드)는 아직 노드 안에 같은 값이 있고, VESC 드라이버는 vesc.yaml의 wheelbase를 읽는다.
+# 여기를 바꾸면 그쪽도 맞춘다.
+# 좌표 기준: base_link = 뒷바퀴 축 중심 (x 앞, y 왼쪽). 조향 한계는 여기 없다 (vesc.yaml의 servo_min/max로 VESC가 자른다, docs/calibration.md).
 /**:
   ros__parameters:
     wheelbase_m: 0.324    # 축거. 2026-11-22 실차 줄자 실측 (왼쪽 323.5, 오른쪽 325.0 mm 평균). 시뮬 sim.yaml lf + lr = 0.3302
