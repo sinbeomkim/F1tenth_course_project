@@ -269,7 +269,7 @@ EOF
 | 바퀴가 왼쪽 끝까지 꺾인다 | `steering_angle`에 서보 값(0.53…)을 넣었다 | `steering_angle`은 rad. 직진은 `0.0` |
 | 명령을 넣어도 안 움직인다 | RB를 안 누름, 터미널 2 명령이 꺼짐, f110이 꺼짐 | 셋을 확인한다. 서보는 마지막 위치에 머문다 |
 | RB를 눌러도 안 움직인다 (`/commands/servo/position`이 안 나온다) | 조이스틱 동글을 안 꽂았거나 패드가 꺼졌다. `/dev/input/js0`이 없으면 RB 락이 안 풀린다 (2026-11-22에 겪음) | 동글을 꽂고 패드 뒤 스위치 X, 가운데 버튼으로 켠다. `ls /dev/input/js0` → `ros2 topic echo /joy --once`에서 RB를 누르면 `buttons`의 6번째(인덱스 5)가 1. joy 노드는 1초마다 다시 열어서 f110을 다시 띄우지 않아도 된다 |
-| 바퀴는 앞으로 도는데 odom 속도(`linear.x`)가 −다 | f1tenth_system `vesc_ackermann/src/vesc_to_odom.cpp`가 `-state->state.speed`로 부호를 뒤집었다 (2026-11-22에 겪음) | `speed_to_erpm_gain` 부호로는 못 고친다 (명령과 odom이 늘 반대가 된다). f1tenth_system은 부트캠프 공용 저장소라 고치지 않는다 (2026-11-22). 확인 필요: 해결 방법. `-`를 뺀 패치는 Jetson `~/f1tenth_system_backup_1122/`에 있다 (적용 안 함) |
+| 바퀴는 앞으로 도는데 odom 속도(`linear.x`)가 −다 | f1tenth_system `vesc_ackermann/src/vesc_to_odom.cpp`가 `-state->state.speed`로 부호를 뒤집었다 (2026-11-22에 겪음) | `speed_to_erpm_gain` 부호로는 못 고친다 (명령과 odom이 늘 반대가 된다). f1tenth_system은 부트캠프 공용 저장소라 원격에는 올리지 않는다 (2026-11-22). `-`를 뺀 패치는 Jetson `~/f1tenth_system_backup_1122/`에 있다. 2026-11-22 18:21: Jetson 로컬 f1tenth_system을 브랜치 `vesc-odom-sign-and-calibration`(`87b4d1b`, 패치 0003·0004와 같음)으로 바꿔 `colcon build --packages-select vesc_ackermann` 했다 (push 안 함). 되돌리기: `cd ~/f1tenth_ws/src/f1tenth_system && git checkout test` → `cd ~/f1tenth_ws && colcon build --packages-select vesc_ackermann`. 확인 필요: 이대로 둘지 팀 결정 |
 | 서보 직접 명령으로 주행을 안 한다 | 서보만 움직이는 명령이다 | 주행은 `/drive`에 `speed`를 준다 |
 | yaml을 고쳤는데 그대로다 | f110을 다시 안 띄움, `vesc_config:=` 옵션을 빠뜨림 (빠뜨리면 f1tenth_system 설치본의 다른 값을 쓴다) | `ros2 param get`(1.4)으로 지금 값을 본다 |
 | `f110: command not found` | 노트북에서 쳤다, 또는 SSH 한 줄 실행이라 alias가 없다 | Jetson에 SSH로 들어가서 친다. 한 줄로 할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic "f110 vesc_config:=\$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml"'` |
@@ -300,14 +300,14 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 | 값 | 출고값 | 지금 값 | 언제·누가·어떻게 |
 | --- | --- | --- | --- |
 | 축거 L [m] | 0.3302 (시뮬 값) | 0.324 | 2026-11-22: 줄자 실측 왼쪽 323.5 mm, 오른쪽 325.0 mm 평균 324.25 mm (좌우 차 1.5 mm) |
-| `speed_to_erpm_gain` | 4614.0 | 6200.0 | 2026-11-17: `+speed`에서 뒤로 감. 2026-11-22: 3단계 받침대에서 `+speed`에 바퀴 앞으로 돎 (부호 유지). odom 속도는 −로 나온다. 원인은 f1tenth_system `vesc_to_odom.cpp`의 `-state->state.speed` (1.7). f1tenth_system은 고치지 않기로 해서 그대로다. 해결 전. 2026-11-22 18:22: Jetson 실험 파일에서 6200.0으로 바뀌어 있었다 (확인 필요: 근거) |
-| `steering_angle_to_servo_offset` | 0.5304 | 0.53485 | 2026-11-17 찾음, 2026-11-19 받침대에서 바퀴 곧음 확인. 2026-11-22: 2단계 서보 값 0.53485 일치, 바퀴 곧음. 4단계 바닥 직진 확인 전 |
+| `speed_to_erpm_gain` | 4614.0 | 6200.0 | 2026-11-17: `+speed`에서 뒤로 감. 2026-11-22: 3단계 받침대에서 `+speed`에 바퀴 앞으로 돎 (부호 유지). odom 속도가 −로 나왔다. 원인은 f1tenth_system `vesc_to_odom.cpp`의 `-state->state.speed` (1.7). 18:21 Jetson 로컬에서 고쳐 빌드했다 (1.7). 고친 뒤 odom + 확인 전. 2026-11-22 5단계 (시연 모터, gain 4614, `speed: 1.5`): 줄자 5.11 m, odom 6.866 m → 4614 × 6.866 / 5.11 = 6200.0 (18:22). 검증 주행 전. 4614일 때 실제 속도는 명령의 약 0.74배였고 (1.5 → 약 1.12 m/s), 6200이면 명령 = 실제라 같은 `speed`에서 약 34% 빨라진다 |
+| `steering_angle_to_servo_offset` | 0.5304 | 0.53485 | 2026-11-17 찾음, 2026-11-19 받침대에서 바퀴 곧음 확인. 2026-11-22: 2단계 서보 값 0.53485 일치, 바퀴 곧음. 4단계 3 m 직진 왼쪽 3.7 cm, 7.4 cm로 2번 연속 기준 안. 그 뒤 5단계 주행(`speed: 1.5`, 줄자 5.11 m)에서는 오른쪽 22.5 cm (3 m로 치면 약 13 cm, 기준 밖). +0.002(0.53685)도 해 봤다고 했으나 파일과 실행 중 값은 0.53485 그대로였다 (17:50 확인). 다시 확인 필요 |
 | `servo_min` / `servo_max` | 0.15 / 0.85 | 0.29 / 0.93 | 2026-11-22 확인: Jetson 실험 파일(`~/vesc_cal.yaml`)에 0.29 / 0.93이 들어 있었다 (언제·왜 바꿨는지 기록 없음). 이 범위와 지금 gain이면 최대 조향 왼쪽 0.174, 오른쪽 0.280 rad. 6단계 전 |
 | δ_left / δ_right [rad] (D_in, D_out) | 0.313 / 0.263 (출고값으로 계산) | | |
 | `steering_angle_to_servo_gain` | −1.2135 | −1.41 | 2026-11-22 확인: Jetson 실험 파일과 설치본 모두 −1.41 (언제·왜 바꿨는지 기록 없음). 8단계 전 |
 | odom `wheelbase` | 0.25 | 0.324 | 2026-11-22: 1단계 L로 바꿈 |
 | 원 한 바퀴 odom 회전 (왼쪽 / 오른쪽) | | | |
-| 모터 | 기본 모터 | 기본 모터 | 시연 모터로 바꾸면 5단계를 다시 한다 |
+| 모터 | 기본 모터 | 시연 모터 | 2026-11-22 5단계 때 시연 모터가 달려 있었다. 모터를 바꾸면 5단계를 다시 한다 |
 
 ### 1.10 진행 상황
 
@@ -318,15 +318,17 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 | --- | --- | --- |
 | 1 축거 | 완료 (11-22) | L = 0.324 m. `vehicle.yaml` `wheelbase_m`, `control/gap_follow/reactive_node.py` `self.wheelbase`에도 넣었다 (11단계 몫을 미리 함) |
 | 2 가운데 | 완료 (11-22) | `/commands/servo/position` = 0.53485 = offset, 앞바퀴 곧음 |
-| 3 부호 | 조향·모터 완료 (11-22), **odom 부호 문제 남음** | +0.2에 왼쪽, `speed` +1.0에 앞 (`speed_to_erpm_gain` +4614 유지). odom 속도는 −로 나온다 (1.7). f1tenth_system은 고치지 않기로 해서 해결 방법을 정해야 한다. 4단계는 odom을 안 써서 먼저 해도 된다 |
-| 4 직진 | **다음** | offset 0.53485에서 시작 |
-| 5 거리 | 전 | 시연 모터를 단 뒤. `speed_to_erpm_gain`이 6200.0으로 바뀌어 있다 (근거 확인 필요, 1.9) |
+| 3 부호 | 조향·모터 완료 (11-22), **다음: odom 부호 확인** | +0.2에 왼쪽, `speed` +1.0에 앞 (`speed_to_erpm_gain` 부호 + 유지). 17:50 f110에서 앞으로 달렸는데 odom x가 줄었다 (yaw 약 −1°, x −29.83 → −36.69) = odom 속도 −. 18:21 Jetson 로컬 f1tenth_system을 브랜치 `vesc-odom-sign-and-calibration`으로 바꿔 빌드했다 (1.7, push 안 함, 둘지 팀 결정 필요). f110을 다시 띄워 앞으로 갈 때 odom x가 늘어나는지 본다 |
+| 4 직진 | **다시 확인** | 0.53485에서 3 m 왼쪽 3.7 cm, 7.4 cm (기준 안). 5단계 주행(줄자 5.11 m)에서는 오른쪽 22.5 cm (3 m로 치면 약 13 cm)라 5단계 검증 뒤 3 m 직진을 다시 한다 |
+| 5 거리 | **다음: 검증** | 시연 모터, gain 4614, `speed: 1.5`: 줄자 5.11 m, odom 6.866 m → **6200.0** (`vesc.yaml`). f110을 다시 띄워 한 번 더 달려 odom 거리가 줄자의 3% 안인지 본다 (3단계 odom 부호와 같이 본다). 같은 `speed`에서 약 34% 빨라졌으니 지금까지와 같은 실제 속도는 `speed: 1.1` → 제어 담당에게 알린다 |
 | 6 좌우 끝 | 전 | servo 0.29 / 0.93 출처 확인 필요 (1.9) |
 | 7, 8 | 전 | gain −1.41 출처 확인 필요 (1.9) |
 | 9 odom 축거 | 값 넣음 (11-22) | `vesc.yaml` `wheelbase: 0.324`. 10단계에서 확인 |
 | 10, 11 | 전 | |
 
-- 11-22 끝날 때 배터리 10.5 V였다. 바닥 주행(4단계) 전에 완충 배터리로 바꾼다. 바꾸면 f110을 다시 띄운다.
+- 다음에 이어서 할 순서: f110을 다시 띄운다 (11-22 18:50 기준 떠 있던 f110은 17:50에 띄운 것이라 고친 odom 코드와 gain 6200이 안 들어가 있다)
+  → 바닥에서 한 번 달려 3단계(odom x가 늘어나는지)와 5단계(3% 안)를 같이 본다 → 4단계 3 m 직진 다시 → 6단계.
+- 11-22 낮에 배터리 10.5 V였다. 바닥 주행(4단계) 전에 완충 배터리로 바꾼다. 바꾸면 f110을 다시 띄운다.
 - 11-22 f110 로그에 GL LiDAR `Serial Number is not received`가 있었다. 이 장의 보정은 LiDAR를 안 써서 상관없지만, 주행 전에는 README의 GL-3 설정을 확인한다.
 
 ## 2. 카메라 보정 (내부값 + extrinsic)
