@@ -332,12 +332,15 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 | 11 반영 | **코드 반영 (11-26), 시뮬 회귀·실차 확인 전** | `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94 → 명령 한계 왼쪽 0.240, 오른쪽 0.509 rad), `wall_follow_node.py` 0.240 / 0.509, [raceline.md](raceline.md) `curvlim` 약 0.91. `vehicle.yaml`·`self.wheelbase` 0.324는 11-22에 함. `f1_control` 테스트 11개 통과. `sim_regression.py`는 Jetson에 `~/f1sim_C`가 없어 못 돌렸다 → 시뮬이 있는 PC에서 돌려 결과를 적는다. 오른쪽 실제 최대 조향(서보 0.94)은 다시 재야 한다 (11-23 0.2857 rad와 11-26 측정이 안 맞음) |
 
 - **다음에 이어서 할 순서** (11-26 밤. offset 0.53285, 명령 gain −0.80, servo 0.341 / 0.94, erpm −5583. odom은 `vesc_odom_node`가 좌우 gain −0.72 / −0.88로 계산):
-  1. f110을 다시 띄운다 (`vesc_to_odom` TF를 끈 값이 들어가야 한다) → 터미널 4에 odom 노드 (1.4 표)
+  0. **배터리 교체** (11-26 끝날 때 10.5 V). 11-26 마지막 f110은 예전 값(gain −0.788, `vesc_to_odom` TF 켜짐)으로 떠 있었다
+  1. f110을 다시 띄운다 (`vesc_to_odom` TF를 끈 값이 들어가야 한다) → 터미널 4에 odom 노드 (1.4 표).
+     확인: `ros2 param get /ackermann_to_vesc_node steering_angle_to_servo_gain` −0.80, `ros2 param get /vesc_to_odom_node publish_tf` false, `ros2 topic info /odom_corrected` Publisher 1
   2. 10단계: 표시기(구독 토픽 `/odom_corrected`)를 띄우고 `steering_angle` 0.2, −0.2로 한 바퀴씩. 좌우 모두 +360° / −360°에서 20° 안이면 완료.
      이제 왼쪽이 +, 오른쪽이 −로 나와야 한다 (부호가 맞게 됐다). 기준 밖이면 `vesc.yaml`의 `vesc_odom` 좌우 gain을 그 비율만큼 고친다
   3. 5단계 줄자 확인 (선택): 5 m 직진 한 번으로 `/odom_corrected` 거리가 줄자의 3% 안인지. erpm 5583은 원 둘레에서 계산한 값이다
-  4. 11단계
-  - 11단계 몫 (값이 정해지면): `reactive_node.py` 서보 네 값 (지금 `vesc.yaml`은 −0.80, 0.53285, 0.341, 0.94. 코드는 아직 출고값),
+  4. 오른쪽 끝 원 (`steering_angle: -1.0, speed: 1.0`) 지름 → 실제 δ_right. 11-23 0.2857 rad와 11-26 측정이 안 맞아서 다시 잰다. 결과로 [raceline.md](raceline.md) `curvlim`을 확정
+  5. 11단계 마무리: 시뮬이 있는 PC에서 `control/gap_follow/test/sim_regression.py`를 돌려 결과를 적는다 (코드 값은 11-26에 반영함)
+  - 11단계 몫 (11-26 반영함): `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94),
     `wall_follow_node.py` δ, 레이스라인 `curvlim` (8단계 해결 방법에 따라 달라진다. 오른쪽 기준이면 tan(0.2857) / 0.324 = 0.91 1/m). 제어 코드를 고치면
     `sim_regression.py` 결과를 적는다 (테스트 맵과 출발점은 `~/f1sim_C`에 있다. 11-23 노트북에는 없어서 못 돌렸다).
   - odom을 쓰는 곳: `race.launch.py`(car의 `lane_follow`)와 `localize.launch.py`(particle filter)는 `/odom_corrected`로 연결했다. slam_toolbox는 TF를 쓴다. 이 셋을 띄울 때 odom 노드도 떠 있어야 한다.
