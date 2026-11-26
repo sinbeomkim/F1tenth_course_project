@@ -71,7 +71,7 @@ cd ~/Raceline-Optimization && pip install -r requirements.txt     # 먼저 sudo 
 
    | 값 | 우리 차 | 근거 |
    | --- | --- | --- |
-   | `curvlim` | `tan(min(δ_left, δ_right)) / 0.3302`. 보정 전 0.263 rad면 약 0.81 | 최대 곡률 = 1/최소 회전반경 |
+   | `curvlim` | `tan(min(δ_left, δ_right)) / 0.324` (실제 조향각). 2026-11-26 왼쪽 최대 약 0.2855 rad (서보 0.341)면 **약 0.91**. 오른쪽 최대를 다시 재서 더 작으면 그 값으로 ([calibration.md](calibration.md) 1.10) | 최대 곡률 = 1/최소 회전반경 |
    | `width` / `length` | 0.31 / 0.58 | vehicle.yaml, sim.yaml |
    | `width_opt` | **0.6 이상** | 차폭 + 양쪽 여유. `raceline_follow.yaml`의 장애물 띠 폭(0.31 + 2×0.10 = 0.51)보다 커야 벽을 장애물로 보지 않는다 |
    | `v_max` | 4.0 | 실차 속도는 `speed_scale`로 따로 줄인다 |

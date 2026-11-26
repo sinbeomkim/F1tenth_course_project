@@ -168,14 +168,16 @@ class ReactiveFollowGap(Node):
         # Pursuit와 휩쓸림 검사가 실제로 안 나오는 조향을 전제로 돈다.
         # 아래 네 값은 bringup/f1_bringup/config/vesc.yaml과 같아야 한다. 서보
         # 보정(offset/gain)을 바꾸면 여기도 같이 바꾼다.
-        # gain이 음수라 servo_min 쪽이 왼쪽이다. 기본값이면
-        #     왼쪽  (0.5304 - 0.15) / 1.2135 = 0.313 rad (17.9도)
-        #     오른쪽 (0.85 - 0.5304) / 1.2135 = 0.263 rad (15.1도)
-        # offset이 서보 범위 중앙(0.5)에서 벗어난 만큼 좌우가 비대칭이다.
-        self.steering_to_servo_gain = -1.2135
-        self.steering_to_servo_offset = 0.5304
-        self.servo_min = 0.15
-        self.servo_max = 0.85
+        # gain이 음수라 servo_min 쪽이 왼쪽이다. 2026-11-26 보정값 (docs/calibration.md 1.9)이면
+        #     왼쪽  (0.53285 - 0.341) / 0.80 = 0.240 rad (13.7도)
+        #     오른쪽 (0.94 - 0.53285) / 0.80 = 0.509 rad (29.2도)
+        # 명령 기준 한계다. 이 차는 조향이 좌우 비대칭이라 실제 조향각은 왼쪽이 명령보다 약 10% 크고
+        # 오른쪽이 약 10% 작다 (실제 최대: 왼쪽 약 0.29 rad, 오른쪽은 다시 재기 전).
+        # (출고값은 gain -1.2135, offset 0.5304, 0.15 / 0.85 → 0.313 / 0.263 rad)
+        self.steering_to_servo_gain = -0.80
+        self.steering_to_servo_offset = 0.53285
+        self.servo_min = 0.341
+        self.servo_max = 0.94
         self.max_left_steer, self.max_right_steer = self.servo_steering_range()
 
         # --- 휩쓸림 검사 (모듈 상단 설명 참고) ------------------------
