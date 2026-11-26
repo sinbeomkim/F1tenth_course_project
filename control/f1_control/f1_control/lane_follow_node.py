@@ -4,7 +4,7 @@
 
 입력   /perception/lane_center   nav_msgs/Path       차선 중앙선 (base_link 기준, stamp = 사진을 찍은 시각)
        /odom                     nav_msgs/Odometry   지연 보정용 차 움직임. launch가 연결한다
-                                                     (시뮬 /ego_racecar/odom = 무게중심, 실차 VESC /odom = 뒤축)
+                                                     (시뮬 /ego_racecar/odom = 무게중심, 실차 /odom_corrected = 뒤축, vesc_odom_node)
 출력   /control/lane_drive       ackermann_msgs/AckermannDriveStamped
                                  차선을 lost_timeout_s 안에 봤을 때만 낸다. 언제 이 명령을 쓸지는 판단 노드가 정한다.
 

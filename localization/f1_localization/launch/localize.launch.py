@@ -23,6 +23,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', description='맵 yaml 절대 경로 (위치추정에는 테이프를 그리지 않은 원본)'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('odom_topic', default_value='/odom_corrected',
+                              description='particle filter가 받을 바퀴 odom 토픽'),
         Node(package='nav2_map_server', executable='map_server', name='map_server', output='screen',
              parameters=[{'yaml_filename': LaunchConfiguration('map'), 'topic': 'map', 'frame_id': 'map',
                           'use_sim_time': sim_time}]),
@@ -30,5 +32,7 @@ def generate_launch_description():
              name='lifecycle_manager_localization', output='screen',
              parameters=[{'use_sim_time': sim_time, 'autostart': True, 'node_names': ['map_server']}]),
         Node(package='particle_filter', executable='particle_filter', name='particle_filter', output='screen',
-             parameters=[pf_config, {'use_sim_time': sim_time}]),
+             parameters=[pf_config, {'use_sim_time': sim_time}],
+             # 실차 바퀴 odom은 vesc_odom_node가 낸다 (f1tenth_system의 /odom은 속도 부호가 반대). 시뮬은 odom_topic:=/odom
+             remappings=[('/odom', LaunchConfiguration('odom_topic'))]),
     ])

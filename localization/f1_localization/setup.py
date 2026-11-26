@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'tape_mapping_node = f1_localization.tape_mapping_node:main',
+            'vesc_odom_node = f1_localization.vesc_odom_node:main',
         ],
     },
 )

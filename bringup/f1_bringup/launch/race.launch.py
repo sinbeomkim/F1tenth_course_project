@@ -30,7 +30,7 @@ from launch_ros.actions import Node
 
 POSE = {'sim': ('/ego_racecar/odom', 'cog'), 'car': ('/pf/pose/odom', 'lidar')}
 # 차선 추종 지연 보정용 odom (자주 오고 부드러운 것): 시뮬은 무게중심, 실차 VESC odom은 뒤축(base_link)
-ODOM = {'sim': ('/ego_racecar/odom', 'cog'), 'car': ('/odom', 'rear_axle')}
+ODOM = {'sim': ('/ego_racecar/odom', 'cog'), 'car': ('/odom_corrected', 'rear_axle')}  # 실차: vesc_odom_node
 
 
 def config(package, name):

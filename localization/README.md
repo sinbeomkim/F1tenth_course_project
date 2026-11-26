@@ -7,6 +7,7 @@
 | `f1_localization` | `mapping.launch.py` | SLAM(slam_toolbox)으로 맵 만들기. `tape_map:=맵.yaml`을 주면 대신 카메라 테이프를 그 맵에 옮긴다 |
 | | `tape_mapping_node` | 인지가 낸 차선 양옆을 `/pf/pose/odom` 위치로 맵 좌표에 옮겨 맵 이미지에 벽으로 칠한다 (레이스라인 계산용 맵) |
 | | `localize.launch.py` | 저장한 맵 + particle filter(`~/f1tenth_ws`의 `particle_filter`) |
+| | `vesc_odom_node` | 실차 바퀴 odom. f1tenth_system `vesc_to_odom` 대신 `/odom_corrected`와 TF odom → base_link를 낸다 (속도 부호를 맞추고 좌우 조향 gain을 따로 쓴다). 값은 `bringup/f1_bringup/config/vesc.yaml`, 보정은 [docs/calibration.md](../docs/calibration.md) 1장 |
 
 **출력** `/pf/pose/odom` (particle filter, LiDAR 위치 기준) → 제어의 `raceline_follow`가 받는다.
 
