@@ -17,4 +17,4 @@
     # 장착 후 보정하면 바꾼다 (docs/calibration.md 2장).
     camera_x_m: 0.255     # 뒤축 → 카메라 전방 거리 (lidar_x_m − 0.02)
     camera_z_m: 0.24      # 바닥 → 카메라 높이 (데크 0.11 + 판 0.008 + 0.125)
-    camera_pitch_deg: 25.0  # 아래로 숙인 각도 (+ = 아래). v3 받침 tilt25
+    camera_pitch_deg: 15.0  # 아래로 숙인 각도 (+ = 아래). 2026-11-27 실차 15°로 숙임 (사용자 확인, extrinsic 전). 설계는 v3 받침 tilt25

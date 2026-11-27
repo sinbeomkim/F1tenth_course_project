@@ -1,24 +1,32 @@
 # 카메라 내부값(intrinsic). ROS camera_calibration 결과(ost.yaml) 형식 그대로다.
-# 출처: 수업 실습 저장소 jhcho-53/HYU_AEL_3week (MIT) examples/week3_bag/ost.yaml, IRCV 3주차.
-# FLIR Blackfly S (BFS-U3-23S3), 1920x1200, 수평 화각 약 85°.
-# 가정값: 수업 카메라 한 대의 값이다. 우리 차 카메라로 다시 보정해 덮어쓴다 (docs/calibration.md 2장).
+# 2026-11-27 우리 차 카메라로 보정 (FLIR Blackfly S BFS-U3-23S3C, 시리얼 25320911, docs/calibration.md 2장).
+# 1920x1200 전체 센서, 21 fps. 체커보드 A4 안쪽 꼭짓점 10x7, 칸 0.025 m, 50장.
+# 재투영 오차: 장당 중간값 0.96 px, 전체 1.26 px. 보드가 덮은 세로 범위 26~942 px
+# (화면 아래 범퍼 윗선이 약 920 px라 쓰는 영역은 다 덮었다). 원본 사진: Jetson ~/calib_run/intr_1544/
+# 카메라 드라이버도 같은 값을 camera_info로 낸다 (Jetson ~/camera_calibration/ost.yaml).
 image_width: 1920
 image_height: 1200
-camera_name: blackfly_s
+camera_name: flir_camera
 camera_matrix:
   rows: 3
   cols: 3
-  data: [1044.310885, 0.000000, 967.285496, 0.000000, 1040.725825, 592.034680, 0.000000, 0.000000, 1.000000]
+  data: [1070.37441,    0.     , 1024.08266,
+            0.     , 1073.21917,  568.36341,
+            0.     ,    0.     ,    1.     ]
 distortion_model: plumb_bob
 distortion_coefficients:
   rows: 1
   cols: 5
-  data: [-0.326346, 0.114363, -0.000872, -0.000147, -0.019324]
+  data: [-0.306016, 0.078008, 0.001747, -0.003597, 0.000000]
 rectification_matrix:
   rows: 3
   cols: 3
-  data: [1.000000, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000, 0.000000, 0.000000, 1.000000]
+  data: [1., 0., 0.,
+         0., 1., 0.,
+         0., 0., 1.]
 projection_matrix:
   rows: 3
   cols: 4
-  data: [1044.310885, 0.000000, 967.285496, 0.000000, 0.000000, 1040.725825, 592.034680, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]
+  data: [ 775.22772,    0.     , 1013.38956,    0.     ,
+            0.     ,  954.8208 ,  562.06157,    0.     ,
+            0.     ,    0.     ,    1.     ,    0.     ]
