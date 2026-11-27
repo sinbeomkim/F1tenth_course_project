@@ -12,6 +12,7 @@
     mode          sim | car (필수). 위치 토픽과 그 기준점이 달라진다
                   sim: /ego_racecar/odom (무게중심), car: /pf/pose/odom (LiDAR 위치)
     raceline_csv  레이스라인 CSV 절대 경로. 비우면 레이스라인 없이 달린다 (gap follow + 카메라)
+    gap_speed     gap follow 속도를 이 값 [m/s]로 고정 (min=max). 비우면 코드 기본값 1.7~4.5. 실차 첫 주행용
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     camera_mode   guard | section (판단 규칙, planning/f1_planning/config/drive_selector.yaml)
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
@@ -39,7 +40,7 @@ def config(package, name):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'raceline_csv', 'camera', 'camera_mode', 'image_topic', 'sim_floor')}
+           for name in ('mode', 'raceline_csv', 'camera', 'camera_mode', 'image_topic', 'sim_floor', 'gap_speed')}
     if arg['mode'] not in POSE:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -48,6 +49,7 @@ def launch_setup(context):
     nodes = [
         # 제어: gap follow (수업 코드). /drive 대신 판단 노드에 낸다
         Node(package='gap_follow', executable='reactive_node.py', name='reactive_node', output='screen',
+             parameters=[{'max_speed': float(arg['gap_speed']), 'min_speed': float(arg['gap_speed'])}] if arg['gap_speed'] else [],
              remappings=[('/drive', '/control/gap_drive')]),
         # 판단: 셋 중 하나를 골라 /drive로
         Node(package='f1_planning', executable='drive_selector_node', name='drive_selector', output='screen',
@@ -92,5 +94,6 @@ def generate_launch_description():
         DeclareLaunchArgument('camera_mode', default_value='guard'),
         DeclareLaunchArgument('image_topic', default_value='/flir_camera/image_raw'),
         DeclareLaunchArgument('sim_floor', default_value=''),
+        DeclareLaunchArgument('gap_speed', default_value=''),
         OpaqueFunction(function=launch_setup),
     ])

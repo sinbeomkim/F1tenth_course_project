@@ -129,7 +129,7 @@ source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bas
 
 # 터미널 2: 카메라 (camera:=true로 달릴 때만). 시리얼은 카메라 라벨에 있다. 따옴표는 그대로 둔다
 ros2 launch spinnaker_camera_driver driver_node.launch.py camera_type:=blackfly_s serial:="'<카메라 시리얼>'"
-ros2 topic hz /flir_camera/image_raw       # 다른 터미널에서 영상이 나오는지 (약 37 Hz)
+ros2 topic hz /flir_camera/image_raw       # 다른 터미널에서 영상이 나오는지 (약 21 Hz, 2026-11-27 설정)
 
 # 터미널 3: 위치추정 (레이스라인을 쓸 때만. RViz에서 2D Pose Estimate)
 ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml
@@ -152,7 +152,8 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 - 처음 주행 전에 `ros2 topic info /drive`의 Publisher count가 1(drive_selector)인지 본다. 2 이상이면 `/drive`를 내는 노드가 또 있다.
 
 `race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 카메라 보정 전에는 false),
-`camera_mode`(guard|section), `image_topic`(기본 `/flir_camera/image_raw`).
+`camera_mode`(guard|section), `image_topic`(기본 `/flir_camera/image_raw`),
+`gap_speed`(gap follow 속도를 이 값 [m/s]로 고정. 비우면 1.7~4.5. 실차 첫 주행용, 예: `gap_speed:=2.0`).
 지금 누가 운전하는지는 `ros2 topic echo /planning/drive_mode`로 본다.
 
 **bag 녹화** (나중에 차 없이 다시 보고 튜닝하려고. 수업 IRCV 3주차 방식)
@@ -166,7 +167,7 @@ ros2 bag record -o ~/bags/<이름> \
 
 - 출발 전 곧은 구간에서 두 테이프가 다 보이게 **3초 이상 세워 둔다** (카메라 pitch·높이 추정, 자이로 영점에 쓴다).
 - `/tf_static`, `camera_info`도 같이 녹화해야 나중에 어떤 장착값·내부값이었는지 안다.
-- 카메라 영상(1920×1200, 약 37 fps)이 들어가면 **1분에 약 5 GB**다. Jetson 남은 용량을 먼저 본다 (`df -h ~`).
+- 카메라 영상(1920×1200, 21 fps)이 들어가면 **1분에 약 3 GB**다. Jetson 남은 용량을 먼저 본다 (`df -h ~`).
 - 어떤 코드로 녹화했는지 알 수 있게 [기여 규칙](CONTRIBUTING.md) 6장의 `field/` 태그를 같이 적는다.
 
 수업 코드만 따로 돌릴 때는 예전처럼 `ros2 run gap_follow reactive_node.py` (바로 `/drive`로 낸다).

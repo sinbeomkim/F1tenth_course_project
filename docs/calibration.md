@@ -368,12 +368,21 @@ LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrin
 > **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
 > 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
 
-1. **장착**: 우리 차는 캠 마운트 v3(LiDAR 위, 카메라 받침 25°)를 쓴다. 설계상 렌즈는 바닥에서 약 0.24 m,
+1. **장착**: 우리 차는 캠 마운트 v3(LiDAR 위, 카메라 받침 25°)를 쓴다. **2026-11-27 지금은 아래로 15°** (사용자 확인, 2.1). 설계상 렌즈는 바닥에서 약 0.24 m,
    아래로 25°다 (`vehicle.yaml` 가정값). 수업 차(높이 약 0.18 m, pitch 약 −4°로 거의 수평)보다 아래를 봐서
    화면 위쪽에 로비 배경·조명 반사가 덜 들어간다. 장착을 끝낸 뒤에는 마운트를 건드리지 않는다. 움직이면 extrinsic을
    다시 구한다. **차 앞 약 2 m까지만** 쓴다 (멀수록 1 px이 덮는 바닥이 넓어져 흐려진다).
    화면 아래쪽에 차 앞 범퍼가 찍히면 그 거리까지 `view_min_m`을 올린다.
-2. **내부값**: 시작값으로 수업 카메라의 `ost.yaml`을 `perception/f1_perception/config/camera_info.yaml`에 넣어 두었다
+2. **내부값**: **2026-11-27 우리 카메라로 보정 완료** (1920×1200, 50장, 전체 재투영 1.26 px. 값과 조건은 `camera_info.yaml` 머리말).
+   그날 돈 명령 (드라이버에 `set_camera_info`가 없어 COMMIT 대신 SAVE → `/tmp/calibrationdata.tar.gz`의 `ost.yaml`):
+   ```bash
+   export DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority   # Jetson 모니터에 창 (노트북이면 ssh -X)
+   export FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/fastdds_large_images.xml
+   ros2 run camera_calibration cameracalibrator --size 10x7 --square 0.025 -c flir_camera --no-service-check \
+       --ros-args -r image:=/flir_camera/image_raw
+   ```
+   보드를 화면 아래쪽에도 꼭 보여 준다 (11-27 첫 판은 아래 1/3이 비어 있었다). 아래는 처음 계획이다.
+   시작값으로 수업 카메라의 `ost.yaml`을 `perception/f1_perception/config/camera_info.yaml`에 넣어 두었다
    (fx 1044.3, fy 1040.7, cx 967.3, cy 592.0, k1 −0.326). 같은 기종이라도 한 대마다 조금 다르므로 우리 카메라로 다시 잰다.
    체커보드를 화면 구석구석, 여러 기울기로 보여 준다.
    ```bash
@@ -412,6 +421,33 @@ calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
 ```
 
 호모그래피는 평평한 바닥에서만 맞고, 카메라가 움직이면 네 점을 다시 재야 한다.
+
+### 2.1 진행 상황 (2026-11-27)
+
+| 항목 | 상태 | 결과·남은 일 |
+| --- | --- | --- |
+| 카메라 드라이버 | 설정함 | 1920×1200 전체 센서, 21 fps, 노출 고정 30 ms. Jetson `/opt/ros/humble/share/spinnaker_camera_driver/launch/driver_node.launch.py`를 직접 고친 값이라 패키지를 업데이트하면 되돌아간다 (이전 1280×720 판 백업: Jetson `~/camera_calibration/driver_node.launch.py.1280x720.bak`). 시리얼은 `25320911` (USB iSerial `01825DCF`가 아니다). 2 m/s에서 노출 30 ms면 6 cm 번진다 → 차선이 흔들리면 줄인다 |
+| 내부값 | 완료 | 위 2번 |
+| 장착 | 아래로 15° (사용자 확인) | `vehicle.yaml` `camera_pitch_deg` 15.0 (가정값). 오른쪽을 조금 보는 yaw는 extrinsic으로 잰다. 화면 아래 약 920 px 행부터 범퍼가 찍힌다 |
+| extrinsic | **다음** | 아래 순서 |
+
+**다음에 할 일: extrinsic (상자 방법, `perception/f1_perception/f1_perception/lidar_camera_calib.py`)**.
+위 3번의 줄자 대신, LiDAR가 바닥에 세운 상자의 세로 모서리 (x, y)를 재고 영상에서 그 모서리의 바닥 접점·윗꼭짓점을 클릭해
+solvePnP로 'LiDAR 바로 아래 바닥' 기준 카메라 자세를 구한다. LiDAR 높이 가정값이 필요 없고 카메라–LiDAR 관계를 바로 잰다.
+
+1. 준비: **높이 30 cm 이상 상자** (LiDAR 평면 약 0.174 m보다 충분히 높게. 11-27 낮은 상자는 스캔에 안 잡혔다)와 줄자로 잰 상자 높이.
+   클릭할 화면 (Jetson 모니터 `DISPLAY=:1` 또는 `ssh -X`). 카메라와 LiDAR(`ydlidar_ros2_driver_node`, f1tenth_stack `sensors.yaml`)를 띄운다.
+   **배경을 찍은 뒤 끝날 때까지 차를 움직이지 않는다.**
+2. `cd ~/wall_follow/src/f1tenth_wall_gap_follow/perception/f1_perception/f1_perception`
+   → `python3 lidar_camera_calib.py capture bg` (상자 없이)
+3. 상자를 앞 0.6~2.5 m, 좌우로 퍼뜨려 5~6곳에 놓고 곳마다
+   `python3 lidar_camera_calib.py capture p1` → `python3 lidar_camera_calib.py pick p1 --box-height <m>`
+   (오른쪽 위 그림의 번호 순서대로 모서리의 바닥 접점 → 윗꼭짓점 클릭, 윗꼭짓점이 안 보이면 오른쪽 클릭, u = 되돌리기, Enter = 저장)
+4. `python3 lidar_camera_calib.py solve` → 재투영 오차와 `vehicle.yaml`에 넣을 x, y, z, roll, pitch, yaw.
+   `~/calib_run/solve_check.png`에서 LiDAR 점이 상자·벽에 얹히는지 본다. 줄자로 잰 카메라 높이와 z가 1~2 cm 안인지 본다.
+5. 반영: `vehicle.yaml` (y, roll, yaw 키는 새로 생긴다 → 읽는 `sim_camera_node`도 맞춘다).
+   범퍼 윗선 행을 바닥에 투영한 거리로 `lane_detection.yaml` `view_min_m`을 정하고, 같은 자세로 호모그래피(`calib_pixels`)도 계산할 수 있다.
+- 도구 자체 시험: `python3 lidar_camera_calib.py selftest` (상자 모서리 맞춤과 solvePnP를 가짜 데이터로 확인)
 
 ## 3. 노란색 범위 (HSV)
 

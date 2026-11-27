@@ -230,9 +230,9 @@ class ReactiveFollowGap(Node):
         self.max_dropout_beams = self.smoothing_window // 2
 
         # --- 속도 (물리 기반) ----------------------------------------
-        self.max_speed = 4.5             # 직선 최고 속도 [m/s]
+        self.max_speed = self.declare_parameter('max_speed', 4.5).value  # 직선 최고 속도 [m/s]. race.launch.py gap_speed로 덮어쓴다
         # 어떤 경우에도 멈추지 않는다. 실차는 이보다 느리면 모터가 덜컹거린다.
-        self.min_speed = 1.7             # [m/s]
+        self.min_speed = self.declare_parameter('min_speed', 1.7).value  # [m/s]
         # 제동거리 계산의 전제. 차가 실제로 낼 수 있는 감속도보다
         # 반드시 작게 잡아야 한다. 여기가 안전 마진의 핵심이다.
         self.max_decel = 5.0             # [m/s^2]
