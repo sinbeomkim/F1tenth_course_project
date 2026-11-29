@@ -435,32 +435,37 @@ calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
 
 호모그래피는 평평한 바닥에서만 맞고, 카메라가 움직이면 네 점을 다시 재야 한다.
 
-### 2.1 진행 상황 (2026-11-27)
+### 2.1 진행 상황 (2026-11-29)
 
 | 항목 | 상태 | 결과·남은 일 |
 | --- | --- | --- |
 | 카메라 드라이버 | 설정함 | 1920×1200 전체 센서, 21 fps, **자동 노출·자동 게인** (11-29 확인: 노출 약 15 ms, 게인 약 18 dB. 11-27에 '노출 고정 30 ms'라고 적은 것은 다른 기종 설정을 잘못 읽은 것). Jetson `/opt/ros/humble/share/spinnaker_camera_driver/launch/driver_node.launch.py`를 직접 고친 값이라 패키지를 업데이트하면 되돌아간다 (이전 1280×720 판 백업: Jetson `~/camera_calibration/driver_node.launch.py.1280x720.bak`). 시리얼은 `25320911` (USB iSerial `01825DCF`가 아니다). 테이프가 진행 방향과 나란해서 노출 번짐은 차선 좌우 위치에 거의 영향이 없다. 모델 학습 데이터와 주행 때 카메라 설정을 같게 둔다 |
-| 내부값 | 완료 | 위 2번 |
-| 장착 | 아래로 15° (사용자 확인) | `vehicle.yaml` `camera_pitch_deg` 15.0 (가정값). 오른쪽을 조금 보는 yaw는 extrinsic으로 잰다. 화면 아래 약 920 px 행부터 범퍼가 찍힌다 |
-| extrinsic | **다음** | 아래 순서 |
+| 내부값 | 완료 (11-27) | 위 2번 |
+| 장착 | 아래로 15° (사용자) | 화면 아래 약 915 px 행부터 범퍼가 찍힌다 (바닥 0.57 m) |
+| extrinsic | **완료 (11-29)** | `vehicle.yaml`: x 0.252, y −0.011, z 0.222 m, roll −1.70°, pitch 16.23°, **yaw −2.58° (오른쪽으로 2.6°)**. 상자 3곳 10점, 재투영 오차 중간값 6.8 px, 최대 8.9 px. 7점 → 10점에서 위치 1.2 cm, 각도 0.5° 안으로 바뀜 |
+| 바닥 보정 (`lane_detection.yaml`) | 채움 (11-29) | `calib_pixels`/`calib_ground`를 extrinsic으로 계산 (줄자 아님), `view_min_m` 0.35 → 0.60 |
 
-**다음에 할 일: extrinsic (상자 방법, `perception/f1_perception/f1_perception/lidar_camera_calib.py`)**.
-위 3번의 줄자 대신, LiDAR가 바닥에 세운 상자의 세로 모서리 (x, y)를 재고 영상에서 그 모서리의 바닥 접점·윗꼭짓점을 클릭해
+**extrinsic 하는 법 (상자 방법, `perception/f1_perception/f1_perception/lidar_camera_calib.py`)**.
+위 3번의 줄자 대신, LiDAR가 바닥에 세운 상자의 세로 모서리 (x, y)를 재고 영상에서 그 모서리의 바닥 접점을 골라
 solvePnP로 'LiDAR 바로 아래 바닥' 기준 카메라 자세를 구한다. LiDAR 높이 가정값이 필요 없고 카메라–LiDAR 관계를 바로 잰다.
 
-1. 준비: **높이 30 cm 이상 상자** (LiDAR 평면 약 0.174 m보다 충분히 높게. 11-27 낮은 상자는 스캔에 안 잡혔다)와 줄자로 잰 상자 높이.
-   클릭할 화면 (Jetson 모니터 `DISPLAY=:1` 또는 `ssh -X`). 카메라와 LiDAR(`ydlidar_ros2_driver_node`, f1tenth_stack `sensors.yaml`)를 띄운다.
-   **배경을 찍은 뒤 끝날 때까지 차를 움직이지 않는다.**
-2. `cd ~/wall_follow/src/f1tenth_wall_gap_follow/perception/f1_perception/f1_perception`
-   → `python3 lidar_camera_calib.py capture bg` (상자 없이)
-3. 상자를 앞 0.6~2.5 m, 좌우로 퍼뜨려 5~6곳에 놓고 곳마다
-   `python3 lidar_camera_calib.py capture p1` → `python3 lidar_camera_calib.py pick p1 --box-height <m>`
-   (오른쪽 위 그림의 번호 순서대로 모서리의 바닥 접점 → 윗꼭짓점 클릭, 윗꼭짓점이 안 보이면 오른쪽 클릭, u = 되돌리기, Enter = 저장)
-4. `python3 lidar_camera_calib.py solve` → 재투영 오차와 `vehicle.yaml`에 넣을 x, y, z, roll, pitch, yaw.
-   `~/calib_run/solve_check.png`에서 LiDAR 점이 상자·벽에 얹히는지 본다. 줄자로 잰 카메라 높이와 z가 1~2 cm 안인지 본다.
-5. 반영: `vehicle.yaml` (y, roll, yaw 키는 새로 생긴다 → 읽는 `sim_camera_node`도 맞춘다).
-   범퍼 윗선 행을 바닥에 투영한 거리로 `lane_detection.yaml` `view_min_m`을 정하고, 같은 자세로 호모그래피(`calib_pixels`)도 계산할 수 있다.
-- 도구 자체 시험: `python3 lidar_camera_calib.py selftest` (상자 모서리 맞춤과 solvePnP를 가짜 데이터로 확인)
+1. 준비: 카메라와 LiDAR만 띄운다 (`ydlidar_ros2_driver_node` + f1tenth_stack `sensors.yaml`, f110은 끈다). 상자는 LiDAR 평면(약 0.17 m)보다
+   높은 **골판지 상자** (11-27 낮은 상자는 스캔에 안 잡혔다. 11-29 **검은 상자는 LiDAR 빛을 먹어 한쪽 면이 빠져 모서리가 틀렸다**).
+   상자 높이는 몰라도 된다 (`--box-height`를 주면 윗꼭짓점도 쓴다). **배경을 찍은 뒤 끝날 때까지 차를 움직이지 않는다.**
+2. `cd ~/wall_follow/src/f1tenth_wall_gap_follow/perception/f1_perception/f1_perception` → `python3 lidar_camera_calib.py capture bg`.
+   상자가 있어도 되지만, 그 상자 **바로 뒤 방향**은 이후에 새 상자가 안 잡힌다 (배경보다 가까워진 빔만 상자로 본다).
+3. 상자 여러 개를 앞 0.5~2 m, 화면 왼쪽·오른쪽에 퍼뜨려 놓고 (30~45° 비스듬히) 장면마다
+   `capture p1` → `corners p1 --all` (`p1_corners.png`에 모서리 번호와 대략 위치) →
+   화면이 있으면 `pick p1` (클릭), 없으면 확대해서 읽은 바닥 접점을 `pick p1 --all --uv u,v u,v - ...` (번호 순서, 안 쓰는 모서리는 `-`).
+   11-29는 장면 3개(상자 2개씩)로 10점. 화면 오른쪽 절반에도 점이 있어야 yaw가 안정된다.
+4. `python3 lidar_camera_calib.py solve` → 재투영 오차와 `vehicle.yaml` 값. `~/calib_run/solve_check.png`에서 LiDAR 점이 상자·벽 폭에 맞는지 본다.
+   11-29 원본: Jetson `~/calib_run/` (`bg`, `p1`~`p3`, `unused/`).
+- 자체 시험: `python3 lidar_camera_calib.py selftest`
+
+**남은 일**
+- LiDAR 높이(`vehicle.yaml` `lidar_z_m` 0.174, 가정값)를 줄자로 잰다. 카메라 자세는 바닥 기준이라 상관없지만 LiDAR 기준 카메라 높이에 쓴다.
+- `lane_detection_node`를 호모그래피에서 내부값 + extrinsic 투영으로 바꾸면 화면 가장자리 왜곡 오차(호모그래피 최대 6~24 cm)가 없어진다 (인지, README 8장).
+- 확인 (위 4번): 차선 가운데서 `lane_center` y가 0 근처, 차를 옆으로 10 cm 옮기면 0.1 근처.
 
 ## 3. 노란색 범위 (HSV)
 
