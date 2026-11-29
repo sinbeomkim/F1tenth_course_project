@@ -112,7 +112,17 @@ python3 ~/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/analyze_run
 - `camera:=true`는 시뮬에서 가상 카메라(`f1_perception` `sim_camera_node`)가 바닥 그림으로 영상을 만들고,
   실차와 같은 `lane_detection`(HSV)이 그 영상을 받는다. `sim_floor`는 시뮬 맵과 같은 트랙의 `*_floor.yaml`이어야 한다.
 
-**실차** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
+**실차, 한 번에 (2026-11-29~)**: 차량 드라이버 + 카메라 + 바퀴 odom + 주행 (+ 녹화)을 launch 하나로 띄운다. `f110`은 따로 띄우지 않는다.
+
+```bash
+source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
+ros2 launch f1_bringup car.launch.py                 # 속도 2.0 고정 (gap_speed), 카메라 구간 차선 추종
+ros2 launch f1_bringup car.launch.py record:=lap1    # 주행하면서 ~/bags에 녹화 (모델 학습·bag 비교용)
+```
+
+인자와 설명은 `bringup/f1_bringup/launch/car.launch.py` 맨 위. LiDAR는 `config/lidar.yaml`(300°), VESC는 `config/vesc.yaml`.
+
+**실차, 터미널을 따로** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
 
 ```bash
 # 터미널 1: 차량 드라이버 전체 (조이스틱, mux, VESC, odom, LiDAR, base_link→laser TF)
