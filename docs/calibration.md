@@ -280,7 +280,8 @@ EOF
 | 조향이 전혀 안 움직인다 | VESC 설정의 Enable Servo Output이 false (2026-11-17에 겪음) | VESC Tool에서 true로 바꾼다 |
 | 서보가 끝에서 웅 소리를 낸다 | 범위가 기계적 끝을 넘었다 | RB를 떼고 `servo_min/max`를 0.02 되돌린다 |
 | 저속에서 덜컹거린다 | 모터 저속 제어 (VESC 튜닝 대상) | 테스트는 `speed: 1.5`로 한다. VESC 튜닝은 시연 모터를 단 뒤에 |
-| VESC Tool이 "limited mode"라고 나온다 | VESC Tool 7.00과 VESC 펌웨어 6.02 버전 차이 (2026-11-17) | 확인 필요: 이 상태에서 설정 저장이 되는지 |
+| VESC Tool이 "limited mode"라고 나온다 | VESC Tool 7.00과 VESC 펌웨어 6.02 버전 차이 (2026-11-17) | 설정 읽기·쓰기는 된다: 11-26 화면의 Motor Current Max 85.92 A가 실제 주행 최대 전류(86 A)와 맞았다. 바꾸기 전에 File → Save Motor Configuration XML로 백업 |
+| 조이스틱을 조금만 밀어도 출발이 확 튄다 | VESC Motor Current Max가 크다 (11-29 녹화에서 출발 때 86.4 A) | VESC Tool Current 탭에서 낮춘다 (1.11, 11-29 60 A) |
 
 ### 1.8 bag 녹화 (선택)
 
@@ -350,6 +351,20 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
   LiDAR는 아직 안 달아서 `gl_ros_driver_udp_node`의 `Serial Number is not received`는 무시했다.
 - 11-22 낮에 배터리 10.5 V였다. 바닥 주행(4단계) 전에 완충 배터리로 바꾼다. 바꾸면 f110을 다시 띄운다.
 - 11-22 f110 로그에 GL LiDAR `Serial Number is not received`가 있었다. 이 장의 보정은 LiDAR를 안 써서 상관없지만, 주행 전에는 README의 GL-3 설정을 확인한다.
+
+### 1.11 VESC 보드 설정 기록 (VESC Tool)
+
+VESC 설정은 저장소가 아니라 **VESC 보드 안**에 있다. VESC Tool에서 바꾸면 여기에 날짜와 함께 적는다.
+보기·바꾸기: f110을 끄고 → VESC USB를 노트북에 → VESC Tool Connect → **M↑**(읽기) → 바꾸고 **M↓**(쓰기) → M↑로 다시 읽어 확인 → USB를 Jetson에.
+
+| 날짜 | 항목 (Motor Settings → General → Current) | 전 → 후 | 이유 |
+| --- | --- | --- | --- |
+| 2026-11-29 | Motor Current Max | 85.92 → **60 A** (사용자) | 카메라 데이터 녹화(`center1`) 중 출발 때 모터 전류 86.4 A, 조이스틱을 조금만 밀어도 확 튀었다. 9월 백업 XML(`f1tenth_system/vesc6_upenn_foc.xml`) 값이 60 A |
+
+나머지 Current 탭 값은 11-26 화면 기준이고, 11-29에 같이 바꿨는지는 기록이 없다 (다음에 VESC Tool로 읽어 이 표에 적는다):
+Motor Current Max Brake −85.92 A, Absolute Maximum Current 128.89 A, Slow ABS Current Limit False, Battery Current Max 99 A,
+Battery Current Max Regen −60 A. 9월 백업 값은 −60, 130, True, 60, −20 A다. 11-26에 팀원이 Setup Motors FOC 마법사를 돌려
+모터 값(R/L/λ, 전류 한계, 속도 PID)이 바뀌었다. R/L/λ는 마법사 측정값을 그대로 둔다.
 
 ## 2. 카메라 보정 (내부값 + extrinsic)
 
@@ -424,7 +439,7 @@ calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
 
 | 항목 | 상태 | 결과·남은 일 |
 | --- | --- | --- |
-| 카메라 드라이버 | 설정함 | 1920×1200 전체 센서, 21 fps, 노출 고정 30 ms. Jetson `/opt/ros/humble/share/spinnaker_camera_driver/launch/driver_node.launch.py`를 직접 고친 값이라 패키지를 업데이트하면 되돌아간다 (이전 1280×720 판 백업: Jetson `~/camera_calibration/driver_node.launch.py.1280x720.bak`). 시리얼은 `25320911` (USB iSerial `01825DCF`가 아니다). 2 m/s에서 노출 30 ms면 6 cm 번진다 → 차선이 흔들리면 줄인다 |
+| 카메라 드라이버 | 설정함 | 1920×1200 전체 센서, 21 fps, **자동 노출·자동 게인** (11-29 확인: 노출 약 15 ms, 게인 약 18 dB. 11-27에 '노출 고정 30 ms'라고 적은 것은 다른 기종 설정을 잘못 읽은 것). Jetson `/opt/ros/humble/share/spinnaker_camera_driver/launch/driver_node.launch.py`를 직접 고친 값이라 패키지를 업데이트하면 되돌아간다 (이전 1280×720 판 백업: Jetson `~/camera_calibration/driver_node.launch.py.1280x720.bak`). 시리얼은 `25320911` (USB iSerial `01825DCF`가 아니다). 테이프가 진행 방향과 나란해서 노출 번짐은 차선 좌우 위치에 거의 영향이 없다. 모델 학습 데이터와 주행 때 카메라 설정을 같게 둔다 |
 | 내부값 | 완료 | 위 2번 |
 | 장착 | 아래로 15° (사용자 확인) | `vehicle.yaml` `camera_pitch_deg` 15.0 (가정값). 오른쪽을 조금 보는 yaw는 extrinsic으로 잰다. 화면 아래 약 920 px 행부터 범퍼가 찍힌다 |
 | extrinsic | **다음** | 아래 순서 |
