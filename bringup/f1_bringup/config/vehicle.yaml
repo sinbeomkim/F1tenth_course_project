@@ -11,10 +11,13 @@
     # 가정값: 데크 윗면 0.11 m(차량조립 PDF 15쪽 사진 추정, 확인 필요) + 캠 마운트 v3 판 0.008 + YDLIDAR TEA 발광 높이 0.0564
     lidar_z_m: 0.174
     cog_x_m: 0.17145      # 뒤축 → 무게중심 전방 거리 (시뮬 lr). 시뮬 odom이 이 점을 낸다
-    # 카메라 장착 (extrinsic, 좌우 가운데·roll·yaw 0 가정). 지금은 시뮬 가상 카메라가 쓴다.
-    # 가정값: 캠 마운트 v3 + 25° 받침(cam_cradle_tilt25). v3 치수로 계산하면 렌즈 중심이 LiDAR 중심보다
-    # 약 2 cm 뒤, v3 판 위 약 12.5 cm. 높이는 위 데크 추정 0.11 m를 더한 값이다.
-    # 장착 후 보정하면 바꾼다 (docs/calibration.md 2장).
-    camera_x_m: 0.255     # 뒤축 → 카메라 전방 거리 (lidar_x_m − 0.02)
-    camera_z_m: 0.24      # 바닥 → 카메라 높이 (데크 0.11 + 판 0.008 + 0.125)
-    camera_pitch_deg: 15.0  # 아래로 숙인 각도 (+ = 아래). 2026-11-27 실차 15°로 숙임 (사용자 확인, extrinsic 전). 설계는 v3 받침 tilt25
+    # 카메라 장착 (extrinsic). 2026-11-29 상자 방법으로 잼 (docs/calibration.md 2.1, lidar_camera_calib.py):
+    # LiDAR가 잰 상자 모서리 10개와 영상의 바닥 접점, 재투영 오차 중간값 6.8 px. LiDAR 바로 아래 바닥 기준으로
+    # 구한 값에 lidar_x_m을 더했다 (lidar_x_m이 바뀌면 camera_x_m도 같이 바꾼다). 지금은 시뮬 가상 카메라가
+    # x, z, pitch만 읽는다. y, roll, yaw는 실차 extrinsic 투영(남은 일)용. 카메라가 조금이라도 움직이면 다시 잰다.
+    camera_x_m: 0.252     # 뒤축 → 카메라 전방 거리 (LiDAR보다 2.3 cm 뒤)
+    camera_y_m: -0.011    # 왼쪽 + (오른쪽 1.1 cm)
+    camera_z_m: 0.222     # 바닥 → 카메라 높이
+    camera_roll_deg: -1.70
+    camera_pitch_deg: 16.23 # 아래로 숙인 각도 (+ = 아래). 사용자가 15°로 숙인 마운트
+    camera_yaw_deg: -2.58   # 왼쪽 + (오른쪽으로 2.6° 돌아가 있다)
