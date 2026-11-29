@@ -29,7 +29,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 W, H = 1920, 1080
 MAP_BOX = (0, 110, 1280, 1080)             # x0, y0, x1, y1
 CAM_BOX = (1290, 150, 1910, 538)           # 1920x1200 영상을 같은 비율로
-MODE_BGR = {'gap': (60, 180, 60), 'lane': (0, 140, 255), 'raceline': (255, 120, 0), 'stop': (0, 0, 230), '': (150, 150, 150)}
+MODE_BGR = {'gap': (60, 180, 60), 'lane': (0, 140, 255), 'stop': (0, 0, 230), '': (150, 150, 150)}
 BODY = (-0.12, 0.46, 0.155)                # 뒤축 기준 차체 뒤·앞·반폭 [m]
 
 
@@ -132,7 +132,7 @@ def main():
         lines = [(f'time  {t[i] - t[0]:5.1f} s', (30, 30, 30)), (f'lap   {min(lap_at[i] + 1, max(args.laps, 1)) if args.laps else lap_at[i] + 1}', (30, 30, 30)),
                  (f'speed {v[i]:4.1f} m/s', (30, 30, 30)),
                  ('section  ' + ('CAMERA (tape)' if cam_sec[i] else 'LiDAR (pipes)'), (30, 30, 30)),
-                 ('driving  ' + {'gap': 'gap follow', 'lane': 'lane follow', 'stop': 'STOP', 'raceline': 'raceline'}.get(mode[i], '-'),
+                 ('driving  ' + {'gap': 'gap follow', 'lane': 'lane follow', 'stop': 'STOP'}.get(mode[i], '-'),
                   MODE_BGR.get(mode[i], (150, 150, 150)))]
         for j, (text, color) in enumerate(lines):
             cv2.putText(frame, text, (CAM_BOX[0], 600 + 52 * j), cv2.FONT_HERSHEY_SIMPLEX, 1.1, color, 2, cv2.LINE_AA)

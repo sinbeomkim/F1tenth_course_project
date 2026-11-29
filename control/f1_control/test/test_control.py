@@ -1,4 +1,4 @@
-"""레이스라인 추종과 차선 추종 계산을 ROS 없이 확인한다."""
+"""차선 추종 계산을 ROS 없이 확인한다."""
 
 import math
 
@@ -6,87 +6,8 @@ import numpy as np
 import pytest
 
 from f1_control.lane_follow_node import lane_command, lane_steering, odom_to_rear_axle, pose_at, shift_path
-from f1_control.raceline_follow_node import PARAMS, RacelineFollower, load_raceline_csv
 
 WHEELBASE = 0.3302
-NO_SCAN = np.empty((0, 2))
-
-
-def ellipse_csv(path, a=6.0, b=3.0, n=200, vx=3.0):
-    """TUMFTM 형식(s; x; y; psi; kappa; vx; ax) 타원 레이스라인. 닫힌 루프라 끝점이 첫 점과 같다."""
-    t = np.linspace(0.0, 2 * np.pi, n + 1)
-    lines = ['# s_m; x_m; y_m; psi_rad; kappa_radpm; vx_mps; ax_mps2']
-    lines += [f'{k * 0.1:.4f}; {a * math.cos(v):.6f}; {b * math.sin(v):.6f}; 0.0; 0.0; {vx}; 0.0'
-              for k, v in enumerate(t)]
-    path.write_text('\n'.join(lines) + '\n')
-    return str(path)
-
-
-def drive(follower, pose, seconds, dt=0.025, max_steer=0.36, scan=NO_SCAN):
-    """뒤축 기준 자전거 모델로 달린다. (마지막 pose, 상태 목록, 레이스라인까지 최대 거리)."""
-    x, y, yaw = pose
-    statuses, worst = [], 0.0
-    for k in range(int(seconds / dt)):
-        cmd = follower.step(k * dt, (x, y, yaw), 0.0, scan)
-        statuses.append(cmd.status)
-        if not cmd.publish:
-            break
-        delta = float(np.clip(cmd.steering_rad, -max_steer, max_steer))
-        x += cmd.speed_mps * math.cos(yaw) * dt
-        y += cmd.speed_mps * math.sin(yaw) * dt
-        yaw += cmd.speed_mps / WHEELBASE * math.tan(delta) * dt
-        if k * dt > 2.0:      # 처음 2 s는 차선 합류 구간
-            worst = max(worst, float(np.min(np.hypot(follower.xy[:, 0] - x, follower.xy[:, 1] - y))))
-    return (x, y, yaw), statuses, worst
-
-
-def make(tmp_path, **overrides):
-    xy, speed = load_raceline_csv(ellipse_csv(tmp_path / 'line.csv'))
-    return RacelineFollower(xy, speed, dict(PARAMS, **overrides))
-
-
-def test_load_drops_repeated_end_point(tmp_path):
-    xy, speed = load_raceline_csv(ellipse_csv(tmp_path / 'line.csv', n=200))
-    assert xy.shape == (200, 2) and speed.shape == (200,)
-
-
-def test_tracks_loop_from_offset_start(tmp_path):
-    follower = make(tmp_path)
-    # 레이스라인 (6, 0)에서 바깥으로 0.2 m, 반시계 방향(+y)을 보고 출발
-    _, statuses, worst = drive(follower, (6.2, 0.0, math.pi / 2), seconds=25.0)
-    assert set(statuses) == {'active'}
-    assert worst < 0.10, f'레이스라인에서 {worst:.2f} m 벗어남'
-
-
-def test_speed_scaled_and_clipped(tmp_path):
-    follower = make(tmp_path, speed_scale=0.6)
-    cmd = follower.step(0.0, (6.0, 0.0, math.pi / 2), 0.0, NO_SCAN)
-    assert math.isclose(cmd.speed_mps, 3.0 * 0.6)
-
-
-def test_obstacle_on_path_yields_then_resumes(tmp_path):
-    follower = make(tmp_path, yield_hold_s=1.0)
-    # 경로 위 박스: 타원의 t = 0.4 지점. 차(6, 0, 북쪽)에서 보면 약 1.17 m 앞, 0.47 m 왼쪽이다
-    t = 0.4
-    bx, by = 3.0 * math.sin(t), 6.0 - 6.0 * math.cos(t)
-    box = np.array([[bx + 0.02 * k, by] for k in range(5)])
-    pose = (6.0, 0.0, math.pi / 2)
-    assert follower.step(0.0, pose, 0.0, box).status == 'blocked'
-    assert follower.step(0.5, pose, 0.0, NO_SCAN).status == 'blocked', 'yield_hold_s 동안은 비켜 있는다'
-    assert follower.step(1.1, pose, 0.0, NO_SCAN).status == 'active'
-
-
-def test_wall_beside_path_is_not_obstacle(tmp_path):
-    follower = make(tmp_path)
-    wall = np.array([[0.5 + 0.1 * k, -0.40] for k in range(20)])   # 경로 옆 0.40 m 벽 (띠 반폭 0.255 밖)
-    assert follower.step(0.0, (6.0, 0.0, math.pi / 2), 0.0, wall).status == 'active'
-
-
-def test_bad_pose_yields(tmp_path):
-    follower = make(tmp_path)
-    assert follower.step(0.0, None, math.inf, NO_SCAN).status == 'no_pose'
-    assert follower.step(0.0, (6.0, 0.0, 0.0), 1.0, NO_SCAN).status == 'pose_stale'
-    assert follower.step(0.0, (0.0, 0.0, 0.0), 0.0, NO_SCAN).status == 'off_line'
 
 
 def test_lane_command_steers_toward_center():

@@ -6,7 +6,6 @@ import pytest
 from f1_planning.drive_selector_node import section_step, select, speed_limit, walls_beside
 
 ANGLES = np.linspace(-2.618, 2.618, 1665)   # 300도 LiDAR
-ALL = {'gap': True, 'raceline': True, 'lane': True}
 
 
 def scan(wall_y):
@@ -40,35 +39,15 @@ def test_section_switching():
     assert not run_section(True, 0.3, True, True, False)
 
 
-def pick(camera_section=False, camera_mode='guard', overriding=False, lane_ok=True, offset_m=0.0, **fresh):
-    return select(camera_section=camera_section, camera_mode=camera_mode, overriding=overriding,
-                  lane_ok=lane_ok, offset_m=offset_m, fresh=dict(ALL, **fresh), enter_m=0.15, exit_m=0.05)
+def test_lidar_section_uses_gap():
+    assert select(camera_section=False, gap_fresh=True, lane_ok=True) == 'gap', '라이다 구간에서는 차선을 보지 않는다'
+    assert select(camera_section=False, gap_fresh=False, lane_ok=True) == 'stop'
 
 
-def test_lidar_section_priority():
-    assert pick()[0] == 'raceline'
-    assert pick(raceline=False)[0] == 'gap'
-    assert pick(raceline=False, gap=False)[0] == 'stop'
-    assert pick(offset_m=0.5)[0] == 'raceline', '라이다 구간에서는 차선을 보지 않는다'
-
-
-def test_guard_hysteresis():
-    assert pick(camera_section=True, offset_m=0.10) == ('raceline', False)
-    assert pick(camera_section=True, offset_m=0.20) == ('lane', True)
-    assert pick(camera_section=True, overriding=True, offset_m=0.10) == ('lane', True)
-    assert pick(camera_section=True, overriding=True, offset_m=0.03) == ('raceline', False)
-
-
-def test_guard_lane_lost_falls_back_to_raceline():
-    assert pick(camera_section=True, overriding=True, lane_ok=False, offset_m=0.3)[0] == 'raceline'
-
-
-def test_camera_section_without_raceline_never_uses_gap():
+def test_camera_section_never_uses_gap():
     # 벽이 없는 곳에서 gap follow는 빈 공간으로 간다
-    assert pick(camera_section=True, raceline=False)[0] == 'lane'
-    assert pick(camera_section=True, raceline=False, lane_ok=False)[0] == 'stop'
-    assert pick(camera_section=True, camera_mode='section')[0] == 'lane'
-    assert pick(camera_section=True, camera_mode='section', lane_ok=False)[0] == 'stop'
+    assert select(camera_section=True, gap_fresh=True, lane_ok=True) == 'lane'
+    assert select(camera_section=True, gap_fresh=True, lane_ok=False) == 'stop'
 
 
 @pytest.mark.parametrize('speed, camera, lane, expected', [

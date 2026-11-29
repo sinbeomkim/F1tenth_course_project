@@ -1,9 +1,9 @@
 # 차가 달리기까지 (영역별 계획)
 
-> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · [보정](calibration.md) · [맵과 레이스라인](raceline.md) · **계획**
+> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · [보정](calibration.md) · **계획**
 
-점수는 완주 20점 + 랩타임 10점이라 **3바퀴 완주가 먼저**다. 그래서 레이스라인 없이
-gap follow + 차선 추종으로 완주하는 3단계를 먼저 끝내고, 맵과 레이스라인(4~5단계)은 그 위에 얹는다.
+점수는 완주 20점 + 랩타임 10점이라 **3바퀴 완주가 먼저**다. 2026-11-29에 레이스라인과 위치추정(맵, particle filter)은
+하지 않기로 했다. 주행은 **gap follow + 카메라 구간 차선 중앙 추종**뿐이다.
 
 일마다 **끝 기준**을 적었다. 끝 기준을 확인했으면 PR 템플릿의 "확인한 것"에 그대로 적는다.
 남한테 넘길 값이 있는 일은 **넘길 것**에 받는 사람을 적었다.
@@ -12,8 +12,6 @@ gap follow + 차선 추종으로 완주하는 3단계를 먼저 끝내고, 맵�
 
 ```text
 1 차가 굴러간다 ──▶ 2 라이다 구간 자율 ──▶ 3 한 바퀴 전체 완주 (20점 가능)
-      │                                           │
-      └──────▶ 4 맵 + 위치추정 ────────────────────┴──▶ 5 레이스라인 (랩타임)
 ```
 
 | 단계 | 끝나면 되는 것 | 누가 | 먼저 필요한 것 |
@@ -21,14 +19,12 @@ gap follow + 차선 추종으로 완주하는 3단계를 먼저 끝내고, 맵�
 | 1 차가 굴러간다 | 조이스틱 LB 수동 주행에서 앞뒤·좌우가 명령대로 가고 직진이 곧다. 시연 모터를 달았고 샤시가 확정됐다 | 김민재 (조향·VESC), 김나원 (샤시·모터) | 없음 |
 | 2 라이다 구간 자율 | `race.launch.py mode:=car`(gap follow만)로 파이프·박스 구간을 부딪히지 않고 돈다 | 김나원, 김신범 | 1 |
 | 3 한 바퀴 전체 완주 | `camera:=true`로 카메라 구간에서 차선 추종으로 바뀌었다가 돌아온다. **3바퀴 연속** | 조예은, 김나원, 김신범 | 2, 2.3 카메라–LiDAR 보정 |
-| 4 맵 + 위치추정 | 시연장 SLAM 맵이 있고, particle filter가 3바퀴 내내 맵에 붙어 있다 | 김민재 | 1 (2·3과 같이 진행) |
-| 5 레이스라인 | `raceline_csv:=`로 3바퀴, 3단계보다 랩타임이 빠르다 | 김신범, 김나원, 김민재 | 3, 4 |
 
 **순서에서 꼭 지킬 것**
 
-- 샤시·카메라 마운트·LiDAR 위치가 **확정된 뒤** 카메라 보정을 한다. 그 뒤에 움직이면 extrinsic과 테이프 맵을 다시 한다.
-- 조향 보정이 끝나야 gap follow 조향 값과 레이스라인 `curvlim`이 정해진다.
-- 시연장 맵, HSV, 차선 폭, 통로 폭은 시연장에서만 잴 수 있다. 시연장에 들어갈 수 있는 날을 미리 알아 둔다.
+- 샤시·카메라 마운트·LiDAR 위치가 **확정된 뒤** 카메라 보정을 한다. 그 뒤에 움직이면 extrinsic을 다시 한다.
+- 조향 보정이 끝나야 gap follow 조향 값이 정해진다.
+- HSV, 차선 폭, 통로 폭은 시연장에서만 잴 수 있다. 시연장에 들어갈 수 있는 날을 미리 알아 둔다.
 - 실차에서 돌린 커밋에는 `field/<날짜>` 태그를 붙인다 ([기여 규칙](../CONTRIBUTING.md) 6장).
 
 ## 2. 차량 (하드웨어·보정)
@@ -40,7 +36,7 @@ gap follow + 차선 추종으로 완주하는 3단계를 먼저 끝내고, 맵�
 - 시연 모터로 바꾸면 VESC Tool에서 모터 설정(motor detection)을 다시 하고, 1장 5단계(거리)도 다시 한다.
 
 끝 기준: 1장 4단계(3 m 직진 10 cm 안), 5단계(거리 3% 안), 10단계(원 한 바퀴 odom ±360°에서 20° 안)를 통과했다.
-넘길 것: 1.9 기록표 → 김나원(제어 PR, 1장 11단계 표), 김신범(레이스라인 `curvlim`), 6장 particle filter(odom).
+넘길 것: 1.9 기록표 → 김나원(제어 PR, 1장 11단계 표).
 
 ### 2.2 샤시·3D 프린트·모터 장착 — 김나원
 
@@ -87,23 +83,13 @@ LiDAR가 차의 어디에 있는지는 `vehicle.yaml`(`lidar_x_m`)로 안다. �
 
 ### 4.1 주행 방식 선택 (`drive_selector`)
 
-1. **시연장 값**: `wall_far_m`(파이프 통로 폭의 절반보다 크게), `guard_enter_m`/`guard_exit_m`(잰 차선 폭에 맞춤). calibration.md 4장 표.
+1. **시연장 값**: `wall_far_m`(파이프 통로 폭의 절반보다 크게). calibration.md 4장 표.
 2. **bag으로 확인**: 한 바퀴 bag에서 `/scan`과 카메라 토픽만 재생하면서 `race.launch.py mode:=car camera:=true`를 돌린다.
    끝 기준: `/planning/drive_mode`가 한 바퀴에 카메라 구간 입구와 출구에서만 바뀐다 (들어감 1번, 나옴 1번, 깜빡임 없음).
-3. **실차 3단계**: 레이스라인이 없으면 카메라 구간 전체를 차선 추종이 맡고, 차선을 놓치면 정지한다.
+3. **실차 3단계**: 카메라 구간 전체를 차선 추종이 맡고, 차선을 놓치면 정지한다.
    끝 기준: 3바퀴 동안 `drive_mode`가 `stop`으로 떨어지지 않는다.
 
-### 4.2 레이스라인 계산
-
-절차: [raceline.md](raceline.md) 3장. 시연장 맵이 나오기 전에 **시뮬 맵으로 처음부터 끝까지 한 번 돌려 본다.**
-
-1. conda 환경을 만들고 `map_converter.ipynb`의 입력 형식과 출력 열을 확인해 raceline.md의 `확인 필요`를 지운다.
-2. 차량 값: `curvlim`(2.1에서 받은 δ로), `width_opt` 0.6 이상, `ggv.csv`는 처음엔 낮게.
-3. 테이프 맵(6장 4번)으로 계산 → `resources/raceline/track.csv`.
-4. 시뮬 확인: f1tenth_gym_ros `config/sim.yaml`의 `map_path`, `map_img_ext`를 track 맵으로 바꾸고 `race.launch.py mode:=sim raceline_csv:=...`.
-   끝 기준: 시뮬 3바퀴 무충돌. RViz에서 `/control/raceline_path`가 트랙 위에 놓인다. `/control/raceline_status`가 거의 `active`다.
-
-### 4.3 실행·문서
+### 4.2 실행·문서
 
 - README 4장 `ROS_DOMAIN_ID`(우리 차 번호)를 정한다.
 - `vehicle.yaml` 실측 PR(2.2, 2.3)을 합친다.
@@ -122,19 +108,8 @@ LiDAR가 차의 어디에 있는지는 `vehicle.yaml`(`lidar_x_m`)로 안다. �
 4. **차선 추종 (3단계)**: `lane_follow.yaml`의 `lookahead_m`(인지의 `view_min_m`~`view_max_m` 안), `speed_mps`.
    지연 보정(`compensate_latency`)은 `/odom`을 쓰므로 calibration.md 1장 9단계(odom 축거) 뒤에 켜고 끄며 비교한다.
    끝 기준: 카메라 구간을 테이프를 밟지 않고 3번 연속 지난다.
-5. **레이스라인 추종 (5단계)**: `raceline_follow.yaml`의 `speed_scale` 0.4부터 올린다. 흔들리면 `lookahead_time_s`를 늘린다.
-   끝 기준: 3바퀴 무충돌, 랩타임이 3단계보다 빠르다. `blocked`가 장애물 앞에서만 뜬다.
 
-## 6. 로컬라이제이션 — 김민재
+## 6. 바퀴 odom 보정 — 김민재
 
-1. **연습**: 실습실에서 raceline.md 1장(SLAM 맵)과 `localize.launch.py`를 처음부터 끝까지 한 번 해 본다.
-2. **bag 녹화 목록**: particle filter는 `/scan`과 `/odom`을 받고, slam_toolbox는 TF도 쓴다. README 5장 녹화 목록에는 `/odom`과 `/tf`가 없어서
-   지금 bag으로는 위치추정을 다시 돌릴 수 없다. 넣어서 bag 재생으로 위치추정이 도는지 확인하고 README를 고친다.
-3. **시연장 SLAM 맵** → `resources/maps/track.yaml`.
-   끝 기준: 루프가 닫혔고, 벽이 두 겹으로 찍힌 곳이 없다.
-4. **테이프 맵** (raceline.md 2장, 2.3 보정 뒤) → `resources/maps/track_tape.yaml`.
-   끝 기준: 카메라 구간의 두 테이프가 파이프 끝과 이어진다. 넘길 것: 김신범 (4.2 레이스라인).
-5. **particle filter 튜닝**: 설정은 `~/f1tenth_ws`의 `particle_filter/config/localize.yaml`이라 이 저장소에 없다. 바꾼 값은 PR 설명에 적는다.
-   끝 기준: RViz에서 `/scan`이 맵 벽에 겹친 채로 3바퀴 간다. 벽이 없는 카메라 구간을 지난 뒤에도 다시 겹친다.
-   `ros2 topic hz /pf/pose/odom`가 끊기지 않는다 (`raceline_follow`는 위치가 0.3 s 넘게 안 오면 멈춘다).
-   카메라 구간에서 끝내 위치가 흐르면 김신범에게 알린다 (`camera_mode: section`으로 카메라 구간을 카메라에 맡긴다).
+`vesc_odom_node`(`/odom_corrected`, 좌우 조향 gain 따로)는 카메라 구간 차선 추종의 지연 보정이 쓴다.
+남은 확인은 [calibration.md](calibration.md) 1장 10단계 (원 한 바퀴 = odom ±360°에서 20° 안).

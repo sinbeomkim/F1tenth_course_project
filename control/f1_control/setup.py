@@ -17,12 +17,11 @@ setup(
     zip_safe=True,
     maintainer='2026 AI Boot Camp',
     maintainer_email='2026-ai-boot-camp@example.com',
-    description='Control: raceline and lane Pure Pursuit followers',
+    description='Control: lane Pure Pursuit follower',
     license='MIT',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'raceline_follow_node = f1_control.raceline_follow_node:main',
             'lane_follow_node = f1_control.lane_follow_node:main',
         ],
     },

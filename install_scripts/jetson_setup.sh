@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Jetson (JetPack 6, CUDA 12.6, Python 3.10) 패키지 설치. 강의 PPT 내용에서 두 가지를 고쳤다.
 #   1. setuptools를 최신으로 올리면 colcon(<80)과 torch(<82)가 깨진다 -> "setuptools<80"
-#   2. 이 저장소가 쓰는 ROS 패키지(cv_bridge, slam_toolbox, map_server, image_view)를 추가했다
+#   2. 이 저장소가 쓰는 ROS 패키지(cv_bridge, image_view)를 추가했다
 # 실행: bash install_scripts/jetson_setup.sh
 set -euo pipefail
 
@@ -18,9 +18,8 @@ sudo apt-get install -y \
   python3 python3-pip python3.10-dev cmake g++ build-essential \
   libglib2.0-dev libglib2.0-dev-bin libgstreamer1.0-dev \
   libtool m4 autoconf automake libgirepository1.0-dev libcairo2-dev
-# 이 저장소가 쓰는 ROS 패키지: 인지(cv_bridge), 로컬라이제이션(slam_toolbox, map_server), 보정(image_view)
-sudo apt-get install -y ros-humble-cv-bridge ros-humble-slam-toolbox \
-  ros-humble-nav2-map-server ros-humble-nav2-lifecycle-manager ros-humble-image-view \
+# 이 저장소가 쓰는 ROS 패키지: 인지(cv_bridge), 보정(image_view)
+sudo apt-get install -y ros-humble-cv-bridge ros-humble-image-view \
   || echo "경고: ROS 패키지 설치 실패. ROS 2 apt 저장소가 등록돼 있는지 확인한다." >&2
 
 pip3 install --upgrade pip wheel "setuptools<80"

@@ -1,6 +1,6 @@
 # 기여 규칙
 
-> 문서 안내: [README](README.md) · **기여 규칙** · [보정](docs/calibration.md) · [맵과 레이스라인](docs/raceline.md)
+> 문서 안내: [README](README.md) · **기여 규칙** · [보정](docs/calibration.md)
 
 브랜치, PR, 리뷰, 태그 규칙이다. 구조와 실행법은 README에 있다.
 
@@ -17,7 +17,7 @@
 | 영역 | 고치는 곳 |
 | --- | --- |
 | `perception` | `perception/` |
-| `planning` | `planning/`, `resources/raceline/` |
+| `planning` | `planning/` |
 | `control` | `control/` |
 | `localization` | `localization/`, `resources/maps/` |
 | `bringup` | `bringup/`, 차량 상수 |
@@ -28,9 +28,9 @@
 
 ```text
 perception/yolo-lane-mask
-control/raceline-speed-scale
-planning/guard-threshold
-localization/pf-motion-noise
+control/lane-lookahead
+planning/wall-far-threshold
+localization/odom-steering-gain
 ```
 
 ## 2. 작업 순서
