@@ -1,9 +1,10 @@
 # F1TENTH 최종 시연 주행 코드
 
-> 문서 안내: **README** · [기여 규칙](CONTRIBUTING.md) · [보정](docs/calibration.md) · [맵과 레이스라인](docs/raceline.md) · [계획](docs/plan.md) · [수업 원본 안내](docs/course_starter.md)
+> 문서 안내: **README** · [기여 규칙](CONTRIBUTING.md) · [보정](docs/calibration.md) · [계획](docs/plan.md) · [수업 원본 안내](docs/course_starter.md)
 
 ROS 2 Humble, Python. 2026 AI Boot Camp F1TENTH 최종 시연용 저장소다.
-수업 시작 코드(`wall_follow`, `gap_follow`)에 인지 · 판단 · 제어 · 로컬라이제이션을 더했다.
+수업 시작 코드(`wall_follow`, `gap_follow`)에 인지 · 판단 · 제어를 더했다.
+주행은 **gap follow + 카메라 구간 차선 중앙 추종**이다 (레이스라인·위치추정은 2026-11-29에 뺐다).
 
 **시연 트랙**: 한 바퀴 루프. 약 1/4은 바닥 노란 테이프 차선(카메라 구간), 약 3/4은 덕트 파이프 벽과
 박스 장애물(라이다 구간). 점수는 완주 20점(3바퀴) + 랩타임 순위 10점이라 **완주가 먼저**다.
@@ -13,15 +14,15 @@ ROS 2 Humble, Python. 2026 AI Boot Camp F1TENTH 최종 시연용 저장소다.
 ```text
 f1tenth_wall_gap_follow/          (colcon workspace의 src/ 안에 clone한다)
 ├── perception/    인지   f1_perception    카메라로 노란 테이프 차선을 찾아 중앙선을 낸다
-├── planning/      판단   f1_planning      제어기 셋 중 지금 쓸 명령을 골라 /drive로 보낸다
+├── planning/      판단   f1_planning      제어기 둘 중 지금 쓸 명령을 골라 /drive로 보낸다
 ├── control/       제어   gap_follow       LiDAR gap follow (수업 코드)
 │                         wall_follow      LiDAR 벽 따라가기 (수업 코드, 시연에는 안 씀)
-│                         f1_control       레이스라인 추종, 차선 추종 (Pure Pursuit)
-├── localization/  로컬   f1_localization  라이다 SLAM 맵, 위치추정 launch, 카메라 테이프를 맵에 옮기기(extrinsic)
+│                         f1_control       차선 추종 (Pure Pursuit)
+├── localization/  odom   f1_localization  실차 바퀴 odom 보정 (vesc_odom_node, 좌우 조향 gain 따로)
 ├── bringup/       실행   f1_bringup       전체 실행 launch 1개 + 차량 상수 vehicle.yaml + VESC 설정 vesc.yaml
-├── resources/     맵(maps/)과 레이스라인(raceline/) 파일
+├── resources/     시뮬 맵(maps/sim/)과 시뮬 기록·분석 도구
 ├── install_scripts/  Jetson 처음 설치 스크립트
-└── docs/          보정, 맵과 레이스라인 절차, 수업 원본 안내
+└── docs/          보정, 계획, 수업 원본 안내
 ```
 
 패키지 안은 모두 같은 모양이다: `<패키지>/<노드>.py`(위쪽 = ROS 없는 계산 함수, 아래쪽 = 노드),
@@ -32,7 +33,6 @@ f1tenth_wall_gap_follow/          (colcon workspace의 src/ 안에 clone한다)
 ```text
 카메라 ─▶ [인지] lane_detection ─ /perception/lane_center ─┬─▶ [제어] lane_follow ───── /control/lane_drive ─────┐
 LiDAR /scan ─────────────────────────────────────────────┼─▶ [제어] gap_follow ────── /control/gap_drive ──────┤
-[로컬] particle_filter ─ /pf/pose/odom ──────────────────┼─▶ [제어] raceline_follow ── /control/raceline_drive ─┤
                                                          │                                                     ▼
                                     /scan + lane_center ─┴──────────────▶ [판단] drive_selector ─▶ /drive ─▶ 차
                                                                                                 (실차: ackermann_mux → VESC)
@@ -41,14 +41,11 @@ LiDAR /scan ──────────────────────�
 | 토픽 | 타입 | 내는 노드 | 뜻 |
 | --- | --- | --- | --- |
 | `/perception/lane_center` | `nav_msgs/Path` | lane_detection | 차선 중앙선 (base_link 기준). 차선을 찾았을 때만 |
-| `/odom` | `nav_msgs/Odometry` | vesc_to_odom (f1tenth_stack) | 바퀴·조향으로 계산한 차 움직임 (뒤축 기준). lane_follow 지연 보정이 쓴다. 시뮬은 `/ego_racecar/odom` |
-| `/pf/pose/odom` | `nav_msgs/Odometry` | particle_filter | 맵 좌표 차 위치 (LiDAR 위치 기준). 시뮬은 `/ego_racecar/odom` |
+| `/odom_corrected` | `nav_msgs/Odometry` | vesc_odom_node (f1_localization) | 바퀴·조향으로 계산한 차 움직임 (뒤축 기준). lane_follow 지연 보정이 쓴다. 시뮬은 `/ego_racecar/odom` |
 | `/control/gap_drive` | `ackermann_msgs/AckermannDriveStamped` | reactive_node | gap follow 명령 (launch가 `/drive`를 바꿔 연결) |
-| `/control/raceline_drive` | 〃 | raceline_follow | 레이스라인 명령. 쓸 수 없으면 안 낸다 |
 | `/control/lane_drive` | 〃 | lane_follow | 차선 추종 명령. 차선이 보일 때만 |
 | `/drive` | 〃 | drive_selector | 최종 명령 |
-| `/planning/drive_mode` | `std_msgs/String` | drive_selector | 지금 쓰는 명령: gap / raceline / lane / stop |
-| `/control/raceline_status` | `std_msgs/String` | raceline_follow | active / blocked / off_line / pose_stale … |
+| `/planning/drive_mode` | `std_msgs/String` | drive_selector | 지금 쓰는 명령: gap / lane / stop |
 
 이 표의 토픽이 **영역 사이의 약속**이다. 바꾸려면 이 표와 받는 쪽 코드를 같은 PR에서 고친다.
 
@@ -56,11 +53,9 @@ LiDAR /scan ──────────────────────�
 
 | 상황 | 쓰는 명령 |
 | --- | --- |
-| 라이다 구간 | 레이스라인 → 쓸 수 없으면 gap follow → 둘 다 없으면 정지 |
-| 카메라 구간, `camera_mode: guard` | 레이스라인. 차선 중앙에서 0.15 m 넘게 벗어나면 차선 추종, 0.05 m 안으로 돌아오면 다시 레이스라인 |
-| 카메라 구간, 레이스라인이 없거나 `camera_mode: section` | 차선 추종. 차선도 없으면 정지 (벽 없는 곳에서 gap follow는 빈 공간으로 간다) |
+| 라이다 구간 | gap follow → 없으면 정지 |
+| 카메라 구간 | 차선 중앙 추종 → 차선도 없으면 정지 (벽 없는 곳에서 gap follow는 빈 공간으로 간다) |
 
-레이스라인을 쓸 수 없는 때: 위치추정이 끊김, 레이스라인에서 0.5 m 넘게 벗어남, 경로 앞에 장애물.
 카메라 구간 판단: 차 양옆 1.3 m(`wall_far_m`) 안에 벽이 없고 차선이 보이면 들어가고, 양옆에 벽이 다시 보이면 나온다.
 속도 상한: 라이다 구간에서 노란 테이프가 보이면(카메라 구간 바로 앞) 속도를 `lane_ahead_speed_mps`(3.0 m/s) 이하로
 자른다. 0이면 끈다. 카메라 구간 안에서는 자르지 않는다 (차선 추종 속도 그대로).
@@ -78,7 +73,7 @@ colcon build --symlink-install
 source install/setup.bash                  # 새 터미널마다
 ```
 
-- 위치추정(`particle_filter`)과 차량 드라이버(`f1tenth_stack`, VESC, `ackermann_mux`)는 F1TENTH 공식 스택(`~/f1tenth_ws`)에 있다.
+- 차량 드라이버(`f1tenth_stack`, VESC, `ackermann_mux`)는 F1TENTH 공식 스택(`~/f1tenth_ws`)에 있다.
   그 워크스페이스도 `source` 해야 한다.
 - 시뮬레이터는 `~/f1sim_C`(f1tenth_gym_ros). 엔진(`cpp_backend.cpp`)을 고치면 `cd ~/f1sim_C && python3 setup.py build_ext --inplace`
   후 시뮬을 다시 켜야 반영된다.
@@ -103,7 +98,6 @@ source install/setup.bash                  # 새 터미널마다
 ```bash
 ros2 launch f1tenth_gym_ros gym_bridge_launch.py                           # 터미널 1
 ros2 launch f1_bringup race.launch.py mode:=sim                            # 터미널 2: gap follow만
-ros2 launch f1_bringup race.launch.py mode:=sim raceline_csv:=/절대/경로/track.csv   # 레이스라인까지
 ros2 launch f1_bringup race.launch.py mode:=sim camera:=true \
     sim_floor:=$HOME/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/demo_track_floor.yaml   # 가상 카메라로 카메라 구간까지
 
@@ -131,13 +125,13 @@ source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bas
 ros2 launch spinnaker_camera_driver driver_node.launch.py camera_type:=blackfly_s serial:="'<카메라 시리얼>'"
 ros2 topic hz /flir_camera/image_raw       # 다른 터미널에서 영상이 나오는지 (약 21 Hz, 2026-11-27 설정)
 
-# 터미널 3: 위치추정 (레이스라인을 쓸 때만. RViz에서 2D Pose Estimate)
-ros2 launch f1_localization localize.launch.py map:=/절대/경로/resources/maps/track.yaml
+# 터미널 3: 바퀴 odom 보정 (camera:=true로 달릴 때만. 차선 추종 지연 보정이 /odom_corrected를 쓴다)
+ros2 run f1_localization vesc_odom_node --ros-args \
+    --params-file ~/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/vesc.yaml
 
 # 터미널 4: 주행. 처음엔 gap follow만
 ros2 launch f1_bringup race.launch.py mode:=car
-ros2 launch f1_bringup race.launch.py mode:=car \
-    raceline_csv:=/절대/경로/resources/raceline/track.csv camera:=true     # 레이스라인 + 카메라까지
+ros2 launch f1_bringup race.launch.py mode:=car camera:=true     # 카메라 구간까지
 ```
 
 **조이스틱**: **RB를 누르고 있는 동안만** 자율 명령(`/drive`)이 차에 간다. 떼면 선다. LB를 누르고 있으면 수동 주행이고,
@@ -151,8 +145,8 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 - SSH 한 줄로 실행할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic f110'`. alias는 대화형 셸에서만 불러와진다.
 - 처음 주행 전에 `ros2 topic info /drive`의 Publisher count가 1(drive_selector)인지 본다. 2 이상이면 `/drive`를 내는 노드가 또 있다.
 
-`race.launch.py` 인자: `mode`(sim|car, 필수), `raceline_csv`(비우면 레이스라인 없음), `camera`(true|false, 카메라 보정 전에는 false),
-`camera_mode`(guard|section), `image_topic`(기본 `/flir_camera/image_raw`),
+`race.launch.py` 인자: `mode`(sim|car, 필수), `camera`(true|false, 카메라 보정 전에는 false),
+`image_topic`(기본 `/flir_camera/image_raw`),
 `gap_speed`(gap follow 속도를 이 값 [m/s]로 고정. 비우면 1.7~4.5. 실차 첫 주행용, 예: `gap_speed:=2.0`).
 지금 누가 운전하는지는 `ros2 topic echo /planning/drive_mode`로 본다.
 
@@ -162,7 +156,7 @@ ros2 launch f1_bringup race.launch.py mode:=car \
 ros2 bag record -o ~/bags/<이름> \
     --qos-profile-overrides-path ~/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/recording_qos.yaml \
     /flir_camera/image_raw /flir_camera/camera_info /tf_static \
-    /scan /pf/pose/odom /drive /planning/drive_mode /perception/lane_center /sensors/core /sensors/imu/raw
+    /scan /odom_corrected /drive /planning/drive_mode /perception/lane_center /sensors/core /sensors/imu/raw
 ```
 
 - 출발 전 곧은 구간에서 두 테이프가 다 보이게 **3초 이상 세워 둔다** (카메라 pitch·높이 추정, 자이로 영점에 쓴다).
@@ -176,9 +170,7 @@ ros2 bag record -o ~/bags/<이름> \
 
 1. 조향 보정 → [docs/calibration.md](docs/calibration.md) 1장
 2. 카메라 장착, 내부값·extrinsic 보정, 노란색(HSV) 범위 → 같은 문서 2~3장
-3. 맵 만들기: 라이다 SLAM 맵 → 카메라 테이프를 extrinsic으로 맵에 옮기기 → [docs/raceline.md](docs/raceline.md) 1~2장
-4. 레이스라인 계산 (`~/Raceline-Optimization`) → 같은 문서 3장
-5. 시뮬에서 확인 → 실차 저속(`speed_scale` 낮게) → 속도 올리기
+3. 시뮬에서 확인 → 실차 저속(`gap_speed:=2.0`) → 속도 올리기
 
 ## 7. 테스트
 
@@ -197,9 +189,9 @@ python3 src/f1tenth_wall_gap_follow/control/gap_follow/test/sim_regression.py   
 | 맡은 일 | 고치는 곳 | 담당 |
 | --- | --- | --- |
 | 인지: 카메라 차선 검출 | `perception/` | 조예은 |
-| 판단: 주행 방식 선택, 레이스라인 계산 | `planning/`, `resources/raceline/` | 김신범 |
-| 제어: gap follow, 차선·레이스라인 추종 | `control/` | 김나원 |
-| 로컬라이제이션: SLAM 맵, 테이프 맵, particle filter | `localization/`, `resources/maps/` | 김민재 |
+| 판단: 주행 방식 선택 | `planning/` | 김신범 |
+| 제어: gap follow, 차선 추종 | `control/` | 김나원 |
+| 바퀴 odom 보정, 시뮬 맵 | `localization/`, `resources/maps/` | 김민재 |
 | 실행·차량 상수, 문서, 설정 | `bringup/`, `docs/`, `install_scripts/` | 김신범 |
 | 조향·VESC 보정 | `bringup/f1_bringup/config/vesc.yaml` | 김민재 |
 | 샤시 설계·3D 프린트·모터 장착 | 차량 | 김나원 |
@@ -248,6 +240,8 @@ PR을 열어 둔 사이에 `main`이 바뀌어 충돌이 나면: `git switch per
 
 ## 10. 현재 상태 (2026-11-14)
 
+- 2026-11-29: 레이스라인(`raceline_follow`, 레이스라인 계산)과 위치추정(SLAM 맵, particle filter, 테이프 맵)을 뺐다.
+  주행은 gap follow + 카메라 구간 차선 추종뿐이다. 아래 11-14 기록의 레이스라인 항목은 그 전 상태다.
 - 확인함: 단위 테스트 24개. 가짜 입력으로 ROS 연결 점검(레이스라인 → 위치 끊김 시 gap follow → 카메라 구간에서 벗어나면 차선 추종 → 중앙 복귀 시 레이스라인, 테이프 맵 칠하기).
 - 확인 안 함: 실차, 카메라(아직 미장착), 실제 레이스라인 생성, 시연장 값(차선 폭, 통로 폭).
 - 알려진 문제: 시뮬 엔진에 동력계 설정이 들어간 뒤 gap follow 주행이 안 된다는 보고가 있다 (10월 초 튜닝은 그 전 엔진 기준). 제어 담당 확인 필요.
@@ -255,5 +249,4 @@ PR을 열어 둔 사이에 `main`이 바뀌어 충돌이 나면: `git switch per
 ## 11. 라이선스와 출처
 
 수업 시작 코드는 MIT License로 배포된 F1TENTH Lab 3, Lab 4 템플릿을 기반으로 2026 AI Boot Camp가 수정한 것이다.
-자세한 내용은 [LICENSE](LICENSE). 레이스라인 계산 도구(TUMFTM global_racetrajectory_optimization, CL2-UWaterloo
-Raceline-Optimization)는 이 저장소에 포함하지 않는다.
+자세한 내용은 [LICENSE](LICENSE).

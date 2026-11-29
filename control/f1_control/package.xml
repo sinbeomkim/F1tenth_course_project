@@ -3,7 +3,7 @@
 <package format="3">
   <name>f1_control</name>
   <version>0.1.0</version>
-  <description>Control: raceline and lane Pure Pursuit followers</description>
+  <description>Control: lane Pure Pursuit follower</description>
   <maintainer email="2026-ai-boot-camp@example.com">2026 AI Boot Camp</maintainer>
   <license>MIT</license>
 

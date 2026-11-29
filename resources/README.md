@@ -1,11 +1,8 @@
-# resources — 맵과 레이스라인 파일
+# resources — 시뮬 맵과 기록 도구
 
-| 폴더 | 파일 | 만드는 곳 |
+| 폴더 | 파일 | 쓰는 곳 |
 | --- | --- | --- |
-| `maps/` | `<트랙>.pgm/.yaml` 원본 SLAM 맵. **위치추정은 이것만 쓴다** | `f1_localization` mapping.launch.py + map_saver_cli |
-| `maps/` | `<트랙>_tape.pgm/.yaml` 카메라 구간 테이프를 벽으로 칠한 맵. **레이스라인 계산용** | `f1_localization` tape_mapping_node |
-| `raceline/` | `<트랙>.csv` TUMFTM 형식 (s; x; y; psi; kappa; vx; ax), 맵 좌표 | `~/Raceline-Optimization` |
+| `maps/sim/` | `demo_track.yaml`(+ 이미지), `demo_track_floor.yaml` 시연 트랙 모양 시뮬 맵과 바닥 그림 (`make_demo_track.py`로 만든다) | 시뮬 (`sim_test.launch.py`, 가상 카메라) |
+| `maps/sim/` | `sim_recorder.py`, `analyze_run.py`, `make_run_video.py` | 시뮬 주행 기록·요약·영상 |
 
-- 이름은 트랙 하나에 한 단어로 맞춘다: `track.yaml`, `track_tape.yaml`, `track.csv`.
-- 시연장에서 새로 찍으면 날짜를 붙이지 말고 덮어쓴 뒤, 커밋 메시지와 `field/` 태그로 구분한다.
-- 절차는 [docs/raceline.md](../docs/raceline.md).
+- 레이스라인과 실차 SLAM 맵은 2026-11-29에 뺐다 (주행은 gap follow + 카메라 구간 차선 추종).

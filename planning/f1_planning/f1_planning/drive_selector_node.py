@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
 """
-판단: 제어 노드 셋의 명령 중 지금 쓸 것 하나를 골라 /drive로 보낸다.
+판단: 제어 노드 둘의 명령 중 지금 쓸 것 하나를 골라 /drive로 보낸다.
 
 입력   /scan                      sensor_msgs/LaserScan        카메라 구간 판단 (양옆 벽)
-       /perception/lane_center    nav_msgs/Path                차선이 보이는지, 중앙에서 얼마나 벗어났는지
+       /perception/lane_center    nav_msgs/Path                차선이 보이는지
        /control/gap_drive         ackermann_msgs/AckermannDriveStamped   gap follow
-       /control/raceline_drive    〃                           레이스라인 추종 (쓸 수 없으면 안 낸다)
        /control/lane_drive        〃                           차선 추종 (차선이 보일 때만 낸다)
 출력   /drive                     〃                           차(실차 mux의 navigation 입력, 시뮬 bridge)
-       /planning/drive_mode       std_msgs/String              gap / raceline / lane / stop
+       /planning/drive_mode       std_msgs/String              gap / lane / stop
 
 고르는 규칙 (select)
-    라이다 구간  : 레이스라인 → 없으면 gap follow → 둘 다 없으면 정지
-    카메라 구간  : camera_mode = guard   레이스라인으로 달리다 차선 중앙에서 guard_enter_m보다
-                                         벗어나면 차선 추종, guard_exit_m 안으로 돌아오면 레이스라인
-                   camera_mode = section 구간 전체를 차선 추종
-                   레이스라인이 없으면 guard도 구간 전체를 차선 추종에 맡긴다. 벽이 없는 곳에서
-                   gap follow는 넓은 빈 공간으로 차를 끌고 가기 때문이다. 차선도 없으면 정지.
+    라이다 구간  : gap follow → 없으면 정지
+    카메라 구간  : 차선 추종 → 없으면 정지. 벽이 없는 곳에서 gap follow는 넓은 빈 공간으로
+                   차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
     카메라 구간 판단 (section_step): 양옆 다 비고 + 차선이 보이면 들어가고, 양옆 다 벽이면
                    나온다. 한쪽만 보이면 그대로. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
     속도 상한 (speed_limit): 라이다 구간에서 노란 테이프(차선)가 보이면 = 카메라 구간 바로 앞이면
@@ -36,7 +32,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 
-SOURCES = ('gap', 'raceline', 'lane')
+SOURCES = ('gap', 'lane')
 
 
 # =====================================================================
@@ -71,23 +67,14 @@ def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s) -> tupl
     return camera, since_s
 
 
-def select(*, camera_section, camera_mode, overriding, lane_ok, offset_m, fresh, enter_m, exit_m) -> tuple:
+def select(*, camera_section, gap_fresh, lane_ok) -> str:
     """
-    쓸 명령 ('gap' | 'raceline' | 'lane' | 'stop')과 다음 overriding을 돌려준다.
-    fresh = {'gap': bool, 'raceline': bool, 'lane': bool} 최근 명령이 있는지.
-    lane_ok = 차선이 보이고 차선 추종 명령도 있음. overriding = guard 개입 중.
+    쓸 명령 'gap' | 'lane' | 'stop'.
+    gap_fresh = 최근 gap follow 명령이 있음. lane_ok = 차선이 보이고 차선 추종 명령도 있음.
     """
-    if not camera_section:
-        return ('raceline' if fresh['raceline'] else 'gap' if fresh['gap'] else 'stop'), False
-    if camera_mode == 'section' or not fresh['raceline']:
-        return ('lane' if lane_ok else 'stop'), False
-    if not lane_ok:
-        return 'raceline', False
-    if overriding:
-        engaged = abs(offset_m) >= exit_m      # 중앙 가까이 돌아올 때까지 붙잡는다
-    else:
-        engaged = abs(offset_m) > enter_m      # 충분히 벗어나야 개입한다
-    return ('lane', True) if engaged else ('raceline', False)
+    if camera_section:
+        return 'lane' if lane_ok else 'stop'
+    return 'gap' if gap_fresh else 'stop'
 
 
 # =====================================================================
@@ -100,10 +87,7 @@ def speed_limit(speed, camera_section, lane_seen, cap) -> float:
 
 
 PARAMS = {
-    'camera_mode': 'guard',     # guard | section
     'lane_ahead_speed_mps': 3.0,
-    'guard_enter_m': 0.15,
-    'guard_exit_m': 0.05,
     'lane_timeout_s': 0.5,
     'cmd_timeout_s': 0.2,
     'wall_near_m': 0.20,
@@ -120,15 +104,11 @@ class DriveSelectorNode(Node):
     def __init__(self):
         super().__init__('drive_selector')
         self.p = declare_params(self, PARAMS)
-        if self.p['camera_mode'] not in ('guard', 'section'):
-            self.get_logger().fatal(f"camera_mode는 guard 또는 section (지금 {self.p['camera_mode']!r})")
-            raise SystemExit(1)
 
         self.cmd = {s: None for s in SOURCES}       # 출처별 (마지막 명령, 받은 시각)
         self.lane = None                             # (중앙선 Path, 받은 시각)
         self.scan = None
         self.camera_section, self.since_s = False, None
-        self.overriding = False
         self.mode = None
         self.limiting = False                        # 카메라 구간 앞 속도 상한이 걸려 있는지 (로그용)
 
@@ -147,7 +127,6 @@ class DriveSelectorNode(Node):
         p, now_s = self.p, self.now_s()
         fresh = {s: self.cmd[s] is not None and now_s - self.cmd[s][1] < p['cmd_timeout_s'] for s in SOURCES}
         lane_seen = self.lane is not None and now_s - self.lane[1] < p['lane_timeout_s']
-        offset_m = self.lane[0].poses[0].pose.position.y if lane_seen and self.lane[0].poses else 0.0
 
         if self.scan is not None:
             s = self.scan
@@ -159,10 +138,8 @@ class DriveSelectorNode(Node):
             if self.camera_section != was:
                 self.get_logger().info('카메라 구간 진입' if self.camera_section else '라이다 구간 복귀')
 
-        mode, self.overriding = select(
-            camera_section=self.camera_section, camera_mode=p['camera_mode'], overriding=self.overriding,
-            lane_ok=lane_seen and fresh['lane'], offset_m=offset_m, fresh=fresh,
-            enter_m=p['guard_enter_m'], exit_m=p['guard_exit_m'])
+        mode = select(camera_section=self.camera_section, gap_fresh=fresh['gap'],
+                      lane_ok=lane_seen and fresh['lane'])
         if mode != self.mode:
             self.get_logger().info(f'주행 방식: {self.mode} → {mode}')
             self.mode = mode

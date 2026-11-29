@@ -17,7 +17,7 @@ setup(
     zip_safe=True,
     maintainer='2026 AI Boot Camp',
     maintainer_email='2026-ai-boot-camp@example.com',
-    description='Planning: choose which controller drives (gap / raceline / lane)',
+    description='Planning: choose which controller drives (gap / lane)',
     license='MIT',
     tests_require=['pytest'],
     entry_points={

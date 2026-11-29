@@ -1,4 +1,4 @@
-"""raceline_follow와 lane_follow가 같이 쓰는 Pure Pursuit 계산. ROS 없음.
+"""lane_follow가 쓰는 Pure Pursuit 계산. ROS 없음.
 
 좌표는 base_link(뒷바퀴 축 중심) 기준, x 앞, y 왼쪽 [m]. Pure Pursuit 공식이 뒤축 기준이다.
 목표 방향을 그대로 조향각으로 쓰면 감쇠 없는 P 제어라 속도를 올리면 좌우로 흔들린다

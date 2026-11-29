@@ -3,7 +3,7 @@
 <package format="3">
   <name>f1_planning</name>
   <version>0.1.0</version>
-  <description>Planning: choose which controller drives (gap / raceline / lane)</description>
+  <description>Planning: choose which controller drives (gap / lane)</description>
   <maintainer email="2026-ai-boot-camp@example.com">2026 AI Boot Camp</maintainer>
   <license>MIT</license>
 

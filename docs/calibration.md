@@ -1,6 +1,6 @@
 # 보정
 
-> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정** · [맵과 레이스라인](raceline.md) · [계획](plan.md)
+> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정** · [계획](plan.md)
 
 실차에서 한 번씩 재야 하는 값이다. 잰 값은 yaml 주석에 날짜와 함께 적는다.
 
@@ -38,7 +38,7 @@ VESC → odom (vesc_to_odom 노드, /odom)
 - 출고값은 다른 차 기준이다. 최대 조향이 왼쪽 0.313 rad, 오른쪽 0.263 rad로 좌우가 다르고 직진도 보장되지 않는다.
 - odom `wheelbase` 0.25는 실제 축거(약 0.33)보다 작아서 odom 회전량이 약 30% 크게 나온다.
 - **odom 보정**은 5단계(거리), 9단계(축거), 10단계(확인)다. 조향 값(gain, offset)도 odom 회전 계산에 들어가므로 같이 맞춰진다.
-  odom은 위치추정(particle filter)과 SLAM 지도 만들기가 쓴다.
+  odom은 카메라 구간 차선 추종의 지연 보정이 쓴다.
 
 ### 1.2 용어
 
@@ -260,7 +260,6 @@ EOF
 | `control/gap_follow/reactive_node.py` | `steering_to_servo_gain`, `steering_to_servo_offset`, `servo_min`, `servo_max` (`vesc.yaml`과 같은 네 값). L이 다르면 `self.wheelbase` | 제어 |
 | `control/wall_follow/wall_follow_node.py` | `max_left_steering` = δ_left, `max_right_steering` = δ_right (7단계 값, 줄 끝 주석도) | 제어 |
 | `bringup/f1_bringup/config/vehicle.yaml` | L이 다르면 `wheelbase_m` (날짜와 함께) | 실행 |
-| 레이스라인 계산 | `curvlim = tan(min(δ_left, δ_right)) / L` ([raceline.md](raceline.md) 3장) | 판단 |
 | `f1_control` 노드 | 없음. 조향을 자르지 않고 VESC가 자른다 | |
 
 - 제어 코드를 고치면 `control/gap_follow/test/sim_regression.py`를 다시 돌려 결과를 PR에 적는다 ([기여 규칙](../CONTRIBUTING.md) 4장).
@@ -329,7 +328,7 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 | 8 gain | **완료 (11-26 저녁), 명령 gain −0.80, odom은 좌우 따로** | 오른쪽 −0.898, 왼쪽 −0.710 (23% 차이)의 평균. 검증 (기준 R 1.60 m의 10% 안): 왼쪽 `0.2` 지름 2.94 m (R 1.461, −8.7%), 오른쪽 `-0.2` 지름 3.35 m (R 1.667, +4.2%) → 둘 다 기준 안. 왼쪽이 여전히 조금 더 꺾인다. 이 두 원에서 다시 계산한 gain 왼쪽 −0.737, 오른쪽 −0.838의 평균 −0.788로 바꿈 (좌우 각 약 6% 오차, 하나의 gain으로는 더 못 줄인다). 좌우 최대(±1.0) 원도 다시 재서 δ를 정한다 (11단계용). 이전 기록: `servo_min` 0.341 / `servo_max` 0.94 (좌우 최대 둘 다 0.2857 rad, 지름 약 2.23 m. 왼쪽 바닥 원 검증 전). 다음: ±0.1 원으로 가운데 근처에서도 왼쪽이 더 꺾이는지 본다. 이전 기록: | 오른쪽 −1.425, 왼쪽 −0.672 (53% 차이, 기준 10%). 평균은 어느 쪽도 안 맞아 넣지 않았다 (`vesc.yaml` −1.41 그대로). 아래 "다음에 이어서 할 순서" 1번에서 정한다 |
 | 9 odom 축거 | 값 넣음 (11-22) | `vesc.yaml` `wheelbase: 0.324`. 10단계에서 확인 |
 | 10 원 = odom 360° | **odom 노드로 다시 확인 전 (11-26)** | 왼쪽 `0.2` 한 바퀴 (gain −0.804, erpm −6200, f1tenth_system odom): −298.1°, odom 거리 8.32 m (실제 둘레 9.24 m) → erpm 5583. 오른쪽 `-0.2` 한 바퀴 (gain −0.788, erpm −5583): 414.8° (사용자 표시기 약 400°). 두 바퀴를 같이 풀면 erpm 약 5620 (5583과 1%)이고, 남은 오차는 좌우 조향 비대칭 (왼쪽 gain 약 −0.72, 오른쪽 약 −0.88, 20% 차이). gain 하나로는 좌우 각 약 10% 틀려서 기준(±20°)을 못 맞춘다 → 좌우 gain을 따로 쓰는 `vesc_odom_node`를 만들었다 (`/odom_corrected`, 부호도 맞음). 다음: 터미널 4에 그 노드를 띄우고 표시기를 `/odom_corrected`로 바꿔 좌우 한 바퀴씩 다시. 처음 적은 −534.7°는 여러 시도가 누적된 값이라 버림 |
-| 11 반영 | **코드 반영 (11-26), 시뮬 회귀·실차 확인 전** | `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94 → 명령 한계 왼쪽 0.240, 오른쪽 0.509 rad), `wall_follow_node.py` 0.240 / 0.509, [raceline.md](raceline.md) `curvlim` 약 0.91. `vehicle.yaml`·`self.wheelbase` 0.324는 11-22에 함. `f1_control` 테스트 11개 통과. `sim_regression.py`는 Jetson에 `~/f1sim_C`가 없어 못 돌렸다 → 시뮬이 있는 PC에서 돌려 결과를 적는다. 오른쪽 실제 최대 조향(서보 0.94)은 다시 재야 한다 (11-23 0.2857 rad와 11-26 측정이 안 맞음) |
+| 11 반영 | **코드 반영 (11-26), 시뮬 회귀·실차 확인 전** | `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94 → 명령 한계 왼쪽 0.240, 오른쪽 0.509 rad), `wall_follow_node.py` 0.240 / 0.509. `vehicle.yaml`·`self.wheelbase` 0.324는 11-22에 함. `f1_control` 테스트 11개 통과. `sim_regression.py`는 Jetson에 `~/f1sim_C`가 없어 못 돌렸다 → 시뮬이 있는 PC에서 돌려 결과를 적는다. 오른쪽 실제 최대 조향(서보 0.94)은 다시 재야 한다 (11-23 0.2857 rad와 11-26 측정이 안 맞음) |
 
 - **다음에 이어서 할 순서** (11-26 밤. offset 0.53285, 명령 gain −0.80, servo 0.341 / 0.94, erpm −5583. odom은 `vesc_odom_node`가 좌우 gain −0.72 / −0.88로 계산):
   0. **배터리 교체** (11-26 끝날 때 10.5 V). 11-26 마지막 f110은 예전 값(gain −0.788, `vesc_to_odom` TF 켜짐)으로 떠 있었다
@@ -338,12 +337,12 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
   2. 10단계: 표시기(구독 토픽 `/odom_corrected`)를 띄우고 `steering_angle` 0.2, −0.2로 한 바퀴씩. 좌우 모두 +360° / −360°에서 20° 안이면 완료.
      이제 왼쪽이 +, 오른쪽이 −로 나와야 한다 (부호가 맞게 됐다). 기준 밖이면 `vesc.yaml`의 `vesc_odom` 좌우 gain을 그 비율만큼 고친다
   3. 5단계 줄자 확인 (선택): 5 m 직진 한 번으로 `/odom_corrected` 거리가 줄자의 3% 안인지. erpm 5583은 원 둘레에서 계산한 값이다
-  4. 오른쪽 끝 원 (`steering_angle: -1.0, speed: 1.0`) 지름 → 실제 δ_right. 11-23 0.2857 rad와 11-26 측정이 안 맞아서 다시 잰다. 결과로 [raceline.md](raceline.md) `curvlim`을 확정
+  4. 오른쪽 끝 원 (`steering_angle: -1.0, speed: 1.0`) 지름 → 실제 δ_right. 11-23 0.2857 rad와 11-26 측정이 안 맞아서 다시 잰다. 결과를 `wall_follow_node.py` δ_right에 반영
   5. 11단계 마무리: 시뮬이 있는 PC에서 `control/gap_follow/test/sim_regression.py`를 돌려 결과를 적는다 (코드 값은 11-26에 반영함)
   - 11단계 몫 (11-26 반영함): `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94),
-    `wall_follow_node.py` δ, 레이스라인 `curvlim` (8단계 해결 방법에 따라 달라진다. 오른쪽 기준이면 tan(0.2857) / 0.324 = 0.91 1/m). 제어 코드를 고치면
+    `wall_follow_node.py` δ. 제어 코드를 고치면
     `sim_regression.py` 결과를 적는다 (테스트 맵과 출발점은 `~/f1sim_C`에 있다. 11-23 노트북에는 없어서 못 돌렸다).
-  - odom을 쓰는 곳: `race.launch.py`(car의 `lane_follow`)와 `localize.launch.py`(particle filter)는 `/odom_corrected`로 연결했다. slam_toolbox는 TF를 쓴다. 이 셋을 띄울 때 odom 노드도 떠 있어야 한다.
+  - odom을 쓰는 곳: `race.launch.py`(car의 `lane_follow`)는 `/odom_corrected`로 연결했다. `camera:=true`로 띄울 때 odom 노드도 떠 있어야 한다.
 - 11-24 f110은 22:43에 `vesc_config:=`로 한 번만 띄웠고 `Out-of-sync` 없었다. 배터리 11.0 V. 왼쪽 원 주행 중 서보 명령은 −0.877로 계산돼 0.31로 잘렸다 (로그 948회).
 - 11-23 오른쪽 `steering_angle: -0.16`(반지름 2 m 예상)으로 반지름 2 m 트랙을 돌아 봤다. 트랙을 따라갔는지는 기록 없음.
   그날 주행 녹화: Jetson `~/bags/straight_1123_134559` (`/odom`, `/commands/motor/speed`, `/commands/servo/position`).
@@ -354,7 +353,7 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 
 ## 2. 카메라 보정 (내부값 + extrinsic)
 
-카메라가 찾은 테이프를 차 좌표에, 나아가 라이다 맵에 놓으려면 두 가지를 잰다.
+카메라가 찾은 테이프를 차 좌표에 놓으려면 두 가지를 잰다.
 
 | 보정 | 무엇 | 다시 할 때 |
 | --- | --- | --- |
@@ -363,7 +362,6 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
 
 픽셀 → (내부값) 카메라 기준 광선 → (extrinsic) 차 기준 광선 → 바닥(z = 0)과 만나는 점이 테이프 위치다.
 LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrinsic으로 카메라와 LiDAR의 관계도 정해진다.
-이렇게 차 좌표로 놓은 테이프를 위치추정으로 라이다 맵에 옮긴다 ([raceline.md](raceline.md) 2장).
 
 > **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
 > 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
@@ -469,6 +467,5 @@ ros2 run f1_perception check_mask 사진1.jpg 사진2.jpg --config perception/f1
 | --- | --- | --- |
 | 노란 테이프 사이 간격 (두 테이프 중심 사이) | `lane_detection.yaml` `lane_width_m` | 0.80 (수업 트랙 실측) |
 | 파이프 통로 폭의 절반 + 0.5 (차가 치우쳐도 양옆 벽을 보게) | `drive_selector.yaml` `wall_far_m` | 1.30 (통로 1.6 m 가정) |
-| 차선 폭에 맞춘 개입 기준 | `drive_selector.yaml` `guard_enter_m`, `guard_exit_m` | 0.15, 0.05 |
 | 차폭 | `vehicle.yaml` `car_width_m` | 0.31 |
 | 뒤축 → LiDAR | `vehicle.yaml` `lidar_x_m`, f1tenth_stack bringup의 base_link→laser TF | 0.275 (TF 0.27) |
