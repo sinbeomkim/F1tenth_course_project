@@ -1,8 +1,9 @@
 """실차 한 번에: 차량 드라이버(f1tenth_stack) + 카메라 + 바퀴 odom + 주행(race.launch.py) [+ 녹화].
 
-    ros2 launch f1_bringup car.launch.py                        # gap follow + 카메라 구간 차선 추종, 속도 2.0 고정
+    ros2 launch f1_bringup car.launch.py                        # gap follow 직선 2.5, 조향할수록 1.3까지 감속 + 카메라 구간 차선 추종
     ros2 launch f1_bringup car.launch.py record:=lap1           # 같이 녹화 (~/bags/lane_<날짜시간>_lap1, 60초마다 나눔)
-    ros2 launch f1_bringup car.launch.py gap_speed:=            # gap follow 원래 속도 (1.7~4.5)
+    ros2 launch f1_bringup car.launch.py gap_speed:=2.0         # gap follow 속도 2.0 고정
+    ros2 launch f1_bringup car.launch.py gap_max_speed:=3.0     # 직선 최고 속도만 바꾸기
     ros2 launch f1_bringup car.launch.py camera:=false          # 카메라 없이 gap follow만
     ros2 launch f1_bringup car.launch.py camera_driver:=false   # 카메라 드라이버를 따로 띄워 둔 경우
     ros2 launch f1_bringup car.launch.py joy_config:=$HOME/bags/joy_slow.yaml   # 수동(LB) 최고 속도를 낮춘 조이스틱 설정
@@ -41,11 +42,12 @@ def launch(path, **args):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('gap_speed', 'camera', 'camera_driver', 'record', 'joy_config')}
+           for name in ('gap_speed', 'gap_max_speed', 'gap_min_speed', 'camera', 'camera_driver', 'record', 'joy_config')}
     vesc = share('f1_bringup', 'config', 'vesc.yaml')
-    stack = {'vesc_config': vesc, 'sensors_config': share('f1_bringup', 'config', 'lidar.yaml')}
-    if arg['joy_config']:
-        stack['joy_config'] = arg['joy_config']
+    # joy_config는 bringup도 쓰는 이름이라 비워 두면 그 빈 값이 bringup에 넘어가 조이스틱이 설정 없이 뜬다
+    # (RB 잠금이 안 풀려 차가 안 간다, 2026-11-29). 비었으면 bringup 기본 파일을 직접 준다.
+    stack = {'vesc_config': vesc, 'sensors_config': share('f1_bringup', 'config', 'lidar.yaml'),
+             'joy_config': arg['joy_config'] or share('f1tenth_stack', 'config', 'joy_teleop.yaml')}
 
     actions = [
         # 차량: 조이스틱, mux, VESC, vesc_to_odom(TF 끔), LiDAR, base_link→laser TF (= f110)
@@ -54,7 +56,7 @@ def launch_setup(context):
         Node(package='f1_localization', executable='vesc_odom_node', parameters=[vesc], output='screen'),
         # 주행: gap follow + 판단 (+ 카메라 인지·차선 추종)
         launch(share('f1_bringup', 'launch', 'race.launch.py'),
-               mode='car', camera=arg['camera'], gap_speed=arg['gap_speed']),
+               mode='car', camera=arg['camera'], gap_speed=arg['gap_speed'], gap_max_speed=arg['gap_max_speed'], gap_min_speed=arg['gap_min_speed']),
     ]
     if arg['camera'] == 'true' and arg['camera_driver'] == 'true':
         actions.append(launch(share('spinnaker_camera_driver', 'launch', 'driver_node.launch.py'),
@@ -72,7 +74,9 @@ def generate_launch_description():
     return LaunchDescription([
         # 1920x1200 영상이 노드 사이에서 빠지지 않게 (README 4장). 이 launch가 띄우는 모든 프로세스에 적용된다
         SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', share('f1_bringup', 'config', 'fastdds_large_images.xml')),
-        DeclareLaunchArgument('gap_speed', default_value='2.0', description='gap follow 고정 속도 [m/s]. 비우면 1.7~4.5'),
+        DeclareLaunchArgument('gap_speed', default_value='', description='gap follow 고정 속도 [m/s] (주면 gap_max_speed 무시)'),
+        DeclareLaunchArgument('gap_max_speed', default_value='2.5', description='gap follow 직선 최고 속도 [m/s], 조향할수록 gap_min_speed까지 감속'),
+        DeclareLaunchArgument('gap_min_speed', default_value='1.3', description='gap follow 최저 속도 [m/s] (코드 기본 1.7, 그보다 느리면 모터가 덜컹거릴 수 있다)'),
         DeclareLaunchArgument('camera', default_value='true', description='true | false'),
         DeclareLaunchArgument('camera_driver', default_value='true', description='false면 카메라 드라이버를 띄우지 않는다'),
         DeclareLaunchArgument('record', default_value='', description='장면 이름을 주면 ~/bags에 녹화'),

@@ -116,7 +116,8 @@ python3 ~/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/analyze_run
 
 ```bash
 source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
-ros2 launch f1_bringup car.launch.py                 # 속도 2.0 고정 (gap_speed), 카메라 구간 차선 추종
+ros2 launch f1_bringup car.launch.py                 # gap follow 직선 2.5, 조향할수록 1.3까지 감속 + 카메라 구간 차선 추종
+ros2 launch f1_bringup car.launch.py gap_speed:=2.0  # gap follow 속도 2.0 고정
 ros2 launch f1_bringup car.launch.py record:=lap1    # 주행하면서 ~/bags에 녹화 (모델 학습·bag 비교용)
 ```
 

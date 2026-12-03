@@ -5,7 +5,9 @@
 # (화면 아래 범퍼 윗선이 약 920 px라 쓰는 영역은 다 덮었다). 원본 사진: Jetson ~/calib_run/intr_1544/
 # 카메라 드라이버도 같은 값을 camera_info로 낸다 (Jetson ~/camera_calibration/ost.yaml).
 image_width: 1920
-image_height: 1200
+# 2026-11-29부터 드라이버가 위쪽 912줄만 받는다 (ROI, offset_y 0: 아래 범퍼를 잘라냄). 위에서부터 자르므로
+# K·D는 1200 보정값 그대로 맞고 높이만 바뀐다.
+image_height: 912
 camera_name: flir_camera
 camera_matrix:
   rows: 3
