@@ -73,7 +73,8 @@ def ground_lines(mask: np.ndarray, homography: np.ndarray, stride: int = 4, min_
     return lines
 
 
-def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range, min_points: int = 20):
+def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range, min_points: int = 20,
+               steady: bool = True):
     """
     테이프 덩어리들로 차선 중앙선 y = c(x)를 맞춘다. 못 맞추면 None.
 
@@ -91,7 +92,9 @@ def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range
             continue
         x, y = x[keep], y[keep]
         i = int(np.argmin(x))
-        offset = y[i] - previous(x[i])
+        # 직전 중앙선이 한 번 튀면 바깥 테이프를 반대쪽 선으로 보고 거꾸로 꺾는다 (2026-12-03 B_4). 차 앞 0.15 m 안으로 묶는다
+        reference = previous(x[i])
+        offset = y[i] - (np.clip(reference, -0.15, 0.15) if steady else reference)
         if abs(offset) <= lane_width_m:
             sides[1 if offset > 0 else -1].append((x, y))
 
@@ -102,18 +105,38 @@ def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range
             ys = np.concatenate([p[1] for p in parts])
             # 앞뒤로 짧게 보이면 2차 곡선이 튄다. 0.4 m보다 짧으면 직선으로 맞춘다.
             degree = 2 if np.ptp(xs) > 0.4 else 1
-            candidates.append(np.poly1d(np.polyfit(xs, ys, degree)) - sign * lane_width_m / 2)
+            line = np.poly1d(np.polyfit(xs, ys, degree))
+            # 선에 직각으로 옮긴다. 옆으로만 옮기면 커브에서 중앙선이 바깥 테이프에 붙어 늦게 꺾는다 (2026-12-03 B_1)
+            u = np.linspace(xs.min(), xs.max(), 30)
+            slope = line.deriv()(u)
+            shift = sign * lane_width_m / 2 / np.hypot(1.0, slope)
+            x_center = u + shift * slope
+            if steady and np.ptp(x_center) < 0.5:      # 짧은 구간에 2차를 맞추면 구간 밖이 크게 튄다
+                degree = 1
+            candidates.append(np.poly1d(np.polyfit(x_center, line(u) - shift, degree)))
     if not candidates:
         return None
     return sum(candidates[1:], candidates[0]) / len(candidates)
 
 
-def detect_center(bgr, homography, previous, p, model=None) -> np.poly1d:
+def tape_length(lines, view_range) -> float:
+    """보이는 테이프 중 가장 긴 조각의 길이 [m]."""
+    longest = 0.0
+    for points in lines:
+        points = points[(points[:, 0] > view_range[0]) & (points[:, 0] < view_range[1])]
+        if len(points) >= 8:
+            longest = max(longest, float(np.hypot(*np.diff(np.percentile(points, [2, 98], axis=0), axis=0)[0])))
+    return longest
+
+
+def detect_center(bgr, homography, previous, p, model=None, start_m=0.0) -> np.poly1d:
     """영상 한 장 → 중앙선 (못 찾으면 None). p는 노드 파라미터 dict."""
     mask = model.mask(bgr) if model else yellow_mask(bgr, p['hsv_low'], p['hsv_high'])
     lines = ground_lines(mask, homography, p['mask_stride_px'], p['min_blob_area_px'])
+    if start_m and tape_length(lines, (p['view_min_m'], p['view_max_m'])) < start_m:
+        return None                 # 라이다 구간에 붙은 짧은 테이프 조각
     return fit_center(lines, previous, p['lane_width_m'], (p['view_min_m'], p['view_max_m']),
-                      p['min_lane_points'])
+                      p['min_lane_points'], p.get('steady_center', True))
 
 
 # =====================================================================
@@ -132,8 +155,10 @@ PARAMS = {
     'mask_stride_px': 4,
     'min_blob_area_px': 50,
     'min_lane_points': 20,
+    'steady_center': True,         # 중앙선이 튀어도 테이프 좌우를 안 뒤집는다. race.launch.py direction:=cw는 끈다 (B_2 설정)
     'path_points': 20,
     'lost_reset_s': 0.5,
+    'start_tape_m': 0.10,          # 새로 차선을 잡을 때는 테이프가 이보다 길어야 한다 (카메라 구간 시작 조건)
 }
 
 
@@ -156,9 +181,11 @@ class LaneDetectionNode(Node):
 
     def on_image(self, msg):
         now_s = self.get_clock().now().nanoseconds * 1e-9
-        if self.last_found_s is None or now_s - self.last_found_s > self.p['lost_reset_s']:
+        start = self.last_found_s is None or now_s - self.last_found_s > self.p['lost_reset_s']
+        if start:
             self.center = STRAIGHT      # 오래 놓쳤으면 정면 기준으로 다시 나눈다
-        center = detect_center(self.bridge.imgmsg_to_cv2(msg, 'bgr8'), self.homography, self.center, self.p, self.model)
+        center = detect_center(self.bridge.imgmsg_to_cv2(msg, 'bgr8'), self.homography, self.center, self.p, self.model,
+                               self.p['start_tape_m'] if start else 0.0)
         if center is None:
             return
         self.center, self.last_found_s = center, now_s

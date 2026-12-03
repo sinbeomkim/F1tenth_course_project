@@ -10,9 +10,9 @@
 인자
     mode          sim | car (필수). 차선 추종이 쓰는 odom이 달라진다
                   sim: /ego_racecar/odom (무게중심), car: /odom_corrected (뒤축, vesc_odom_node)
-    gap_speed     gap follow 속도를 이 값 [m/s]로 고정 (min=max). 실차 기본 범위 1.0~1.3, 시뮬 기본 범위 1.7~4.5
+    gap_speed     gap follow 속도를 이 값 [m/s]로 고정 (min=max). 실차 기본 범위 0.7~1.5, 시뮬 기본 범위 1.7~4.5
     gap_max_speed gap follow 직선 최고 속도 [m/s]. 조향을 많이 할수록 gap_min_speed까지 줄인다. gap_speed가 있으면 무시
-    gap_min_speed gap follow 최저 속도 [m/s] (실차 기본 1.0, 시뮬 기본 1.7). gap_speed가 있으면 무시
+    gap_min_speed gap follow 최저 속도 [m/s] (실차 기본 0.7, 시뮬 기본 1.7). gap_speed가 있으면 무시
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
     sim_floor     mode:=sim camera:=true일 때 필수. 시뮬 맵과 같은 트랙의 *_floor.yaml (resources/maps/sim).
@@ -41,7 +41,7 @@ def gap_speed_params(arg):
     if arg['gap_speed']:
         speed = float(arg['gap_speed'])
         return {'max_speed': speed, 'min_speed': speed}
-    params = {'min_speed': 1.0, 'max_speed': 1.3} if arg['mode'] == 'car' else {}
+    params = {'min_speed': 0.7, 'max_speed': 1.5} if arg['mode'] == 'car' else {}
     for name, key in [('min_speed', 'gap_min_speed'), ('max_speed', 'gap_max_speed')]:
         if arg[key]:
             params[name] = float(arg[key])
@@ -52,7 +52,7 @@ def gap_speed_params(arg):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model')}
+           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction')}
     if arg['mode'] not in ODOM:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -84,6 +84,9 @@ def launch_setup(context):
                                           {'floor_yaml': arg['sim_floor']}],
                               remappings=[('/flir_camera/image_raw', arg['image_topic'])]))
         lane_params = {'odom_point': ODOM[arg['mode']][1]}
+        if arg['direction'] == 'cw':      # 시계 방향: 2026-12-03 B_2에서 잘 돈 카메라 설정. ccw는 yaml 값 (B_5)
+            detection.append({'view_max_m': 1.6, 'steady_center': False})
+            lane_params['lookahead_m'] = 0.9
         if arg['mode'] == 'car':
             lane_params['speed_mps'] = 1.0
         nodes += [
@@ -104,6 +107,7 @@ def generate_launch_description():
         DeclareLaunchArgument('image_topic', default_value='/flir_camera/image_raw'),
         DeclareLaunchArgument('camera_model', default_value='auto', choices=['auto', 'hsv', 'mlp']),
         DeclareLaunchArgument('drive_topic', default_value='/drive'),
+        DeclareLaunchArgument('direction', default_value='ccw', choices=['cw', 'ccw'], description='트랙 방향: 카메라 구간 설정만 다르다'),
         DeclareLaunchArgument('sim_floor', default_value=''),
         DeclareLaunchArgument('gap_speed', default_value=''),
         DeclareLaunchArgument('gap_max_speed', default_value=''),
