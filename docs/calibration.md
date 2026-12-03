@@ -359,6 +359,7 @@ VESC 설정은 저장소가 아니라 **VESC 보드 안**에 있다. VESC Tool�
 
 | 날짜 | 항목 (Motor Settings → General → Current) | 전 → 후 | 이유 |
 | --- | --- | --- | --- |
+| 2026-11-29 | Invert Motor Direction (General 탭) | True → **False** (사용자) | 팀 규칙(1장 3단계: VESC invert는 안 쓴다). 11-26에 True로 바뀌어 `speed_to_erpm_gain`을 −로 바꿨던 것을 되돌림 → `vesc.yaml` +5583, 받침대에서 +speed에 앞으로 도는 것 확인 |
 | 2026-11-29 | Motor Current Max | 85.92 → **60 A** (사용자) | 카메라 데이터 녹화(`center1`) 중 출발 때 모터 전류 86.4 A, 조이스틱을 조금만 밀어도 확 튀었다. 9월 백업 XML(`f1tenth_system/vesc6_upenn_foc.xml`) 값이 60 A |
 
 나머지 Current 탭 값은 11-26 화면 기준이고, 11-29에 같이 바꿨는지는 기록이 없다 (다음에 VESC Tool로 읽어 이 표에 적는다):

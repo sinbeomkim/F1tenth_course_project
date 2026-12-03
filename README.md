@@ -56,9 +56,10 @@ LiDAR /scan ──────────────────────�
 | 라이다 구간 | gap follow → 없으면 정지 |
 | 카메라 구간 | 차선 중앙 추종 → 차선도 없으면 정지 (벽 없는 곳에서 gap follow는 빈 공간으로 간다) |
 
-카메라 구간 판단: 차 양옆 1.3 m(`wall_far_m`) 안에 벽이 없고 차선이 보이면 들어가고, 양옆에 벽이 다시 보이면 나온다.
-속도 상한: 라이다 구간에서 노란 테이프가 보이면(카메라 구간 바로 앞) 속도를 `lane_ahead_speed_mps`(3.0 m/s) 이하로
-자른다. 0이면 끈다. 카메라 구간 안에서는 자르지 않는다 (차선 추종 속도 그대로).
+카메라 구간 판단: 차선이 보이고 차 옆 1.3 m(`wall_far_m`) 안의 벽이 **한쪽이라도** 끝나면 들어가고
+(`enter_open_sides: 1`, 2026-12-03~. 2면 양쪽 다 끝나야), 양옆에 벽이 다시 보이면 나온다.
+속도 상한: 카메라 구간 바로 앞(라이다 구간에서 노란 테이프가 보임)과 들어간 뒤 `entry_settle_s`(1.0 s) 동안
+속도를 `lane_ahead_speed_mps`(1.5 m/s) 이하로 자른다. 그 뒤로는 차선 추종 속도 그대로. 0이면 끈다.
 차선 추종은 중앙선이 0.2 s 넘게 안 오면(구간 출구에서 테이프가 끝날 때) 핸들을 펴고, 0.5 s 넘게 안 오면 명령을 멈춘다.
 자세한 규칙은 `planning/f1_planning/f1_planning/drive_selector_node.py` 맨 위.
 
@@ -112,7 +113,18 @@ python3 ~/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/analyze_run
 - `camera:=true`는 시뮬에서 가상 카메라(`f1_perception` `sim_camera_node`)가 바닥 그림으로 영상을 만들고,
   실차와 같은 `lane_detection`(HSV)이 그 영상을 받는다. `sim_floor`는 시뮬 맵과 같은 트랙의 `*_floor.yaml`이어야 한다.
 
-**실차** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
+**실차, 한 번에 (2026-11-29~)**: 차량 드라이버 + 카메라 + 바퀴 odom + 주행 (+ 녹화)을 launch 하나로 띄운다. `f110`은 따로 띄우지 않는다.
+
+```bash
+source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
+ros2 launch f1_bringup car.launch.py                 # gap follow 직선 2.5, 조향할수록 1.3까지 감속 + 카메라 구간 차선 추종
+ros2 launch f1_bringup car.launch.py gap_speed:=2.0  # gap follow 속도 2.0 고정
+ros2 launch f1_bringup car.launch.py record:=lap1    # 주행하면서 ~/bags에 녹화 (모델 학습·bag 비교용)
+```
+
+인자와 설명은 `bringup/f1_bringup/launch/car.launch.py` 맨 위. LiDAR는 `config/lidar.yaml`(300°), VESC는 `config/vesc.yaml`.
+
+**실차, 터미널을 따로** (Jetson에 SSH로 붙어서, 터미널을 따로 연다)
 
 ```bash
 # 터미널 1: 차량 드라이버 전체 (조이스틱, mux, VESC, odom, LiDAR, base_link→laser TF)

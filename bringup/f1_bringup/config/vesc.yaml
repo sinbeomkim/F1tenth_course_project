@@ -10,7 +10,9 @@
     # 크기: 2026-11-22 5단계 (시연 모터, 4614에서 speed 1.5): 줄자 5.11 m, odom 6.866 m → 4614 × 6.866 / 5.11 = 6200. 검증 주행 전
     # 2026-11-26 +speed에 바닥에서 뒤로 감 (사용자 확인) → 부호만 바꿈. 모터 배선·VESC 설정이 바뀌었는지 확인 필요
     # 2026-11-26 10단계 왼쪽 0.2 한 바퀴 (지름 2.94 m, 둘레 9.24 m)에서 odom 거리 8.32 m → 6200 × 8.32 / 9.24 = 5583. 크기만 바꿈
-    speed_to_erpm_gain: -5583.0
+    # 2026-11-29 VESC Invert Motor Direction True → False (팀 규칙: VESC invert는 안 쓴다, docs/calibration.md 1.11)
+    # → 부호를 다시 +로. 받침대에서 +speed에 바퀴 앞으로 도는 것 확인 (사용자)
+    speed_to_erpm_gain: 5583.0
     speed_to_erpm_offset: 0.0
 
     # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset

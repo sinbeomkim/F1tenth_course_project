@@ -11,6 +11,8 @@
     mode          sim | car (필수). 차선 추종이 쓰는 odom이 달라진다
                   sim: /ego_racecar/odom (무게중심), car: /odom_corrected (뒤축, vesc_odom_node)
     gap_speed     gap follow 속도를 이 값 [m/s]로 고정 (min=max). 비우면 코드 기본값 1.7~4.5. 실차 첫 주행용
+    gap_max_speed gap follow 직선 최고 속도 [m/s]. 조향을 많이 할수록 gap_min_speed까지 줄인다. gap_speed가 있으면 무시
+    gap_min_speed gap follow 최저 속도 [m/s] (비우면 코드 기본값 1.7). gap_speed가 있으면 무시
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
     sim_floor     mode:=sim camera:=true일 때 필수. 시뮬 맵과 같은 트랙의 *_floor.yaml (resources/maps/sim).
@@ -34,9 +36,16 @@ def config(package, name):
     return os.path.join(get_package_share_directory(package), 'config', name)
 
 
+def gap_speed_params(arg):
+    """gap_speed가 있으면 고정 속도, 없으면 gap_max_speed만 최고 속도로 (최저는 코드 기본값)."""
+    if arg['gap_speed']:
+        return {'max_speed': float(arg['gap_speed']), 'min_speed': float(arg['gap_speed'])}
+    return {name: float(arg[key]) for name, key in (('max_speed', 'gap_max_speed'), ('min_speed', 'gap_min_speed')) if arg[key]}
+
+
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed')}
+           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed')}
     if arg['mode'] not in ODOM:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -44,7 +53,7 @@ def launch_setup(context):
     nodes = [
         # 제어: gap follow (수업 코드). /drive 대신 판단 노드에 낸다
         Node(package='gap_follow', executable='reactive_node.py', name='reactive_node', output='screen',
-             parameters=[{'max_speed': float(arg['gap_speed']), 'min_speed': float(arg['gap_speed'])}] if arg['gap_speed'] else [],
+             parameters=[gap_speed_params(arg)],
              remappings=[('/drive', '/control/gap_drive')]),
         # 판단: gap / 차선 추종 중 하나를 골라 /drive로
         Node(package='f1_planning', executable='drive_selector_node', name='drive_selector', output='screen',
@@ -82,5 +91,7 @@ def generate_launch_description():
         DeclareLaunchArgument('image_topic', default_value='/flir_camera/image_raw'),
         DeclareLaunchArgument('sim_floor', default_value=''),
         DeclareLaunchArgument('gap_speed', default_value=''),
+        DeclareLaunchArgument('gap_max_speed', default_value=''),
+        DeclareLaunchArgument('gap_min_speed', default_value=''),
         OpaqueFunction(function=launch_setup),
     ])

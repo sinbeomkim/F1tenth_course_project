@@ -1,0 +1,28 @@
+# YDLIDAR TEA 설정 (car.launch.py가 f1tenth_stack bringup에 sensors_config로 넘긴다).
+# 값은 Jetson f1tenth_system의 f1tenth_stack/config/sensors.yaml(ydlidar_ros2_driver/params/TEA.yaml 기준)과 같고,
+# 각도만 360°에서 300°(±150°)로 줄였다: gap follow 회귀 시험과 drive_selector 테스트가 300° LiDAR 기준이고,
+# 뒤쪽 60°는 차 위 부품(Jetson, 기둥)에 맞을 수 있다 (control/gap_follow/reactive_node.py 186행).
+ydlidar_ros2_driver_node:
+  ros__parameters:
+    port: 192.168.0.11     # Jetson eno1에 192.168.0.100/24가 있어야 한다 (NetworkManager hokuyo-static)
+    baudrate: 8090         # 명령과 스캔 모두 TCP 8090
+    lidar_type: 0          # TYPE_TOF
+    device_type: 1         # TCP
+    frame_id: laser
+    ignore_array: ""
+    sample_rate: 20
+    abnormal_check_count: 4
+    fixed_resolution: true
+    reversion: true
+    inverted: true
+    auto_reconnect: true
+    isSingleChannel: false
+    intensity: true
+    support_motor_dtr: false
+    angle_max: 150.0
+    angle_min: -150.0
+    range_max: 50.0
+    range_min: 0.01
+    frequency: 20.0
+    invalid_range_is_inf: false
+    debug: false

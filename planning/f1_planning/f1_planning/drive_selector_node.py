@@ -13,12 +13,16 @@
     라이다 구간  : gap follow → 없으면 정지
     카메라 구간  : 차선 추종 → 없으면 정지. 벽이 없는 곳에서 gap follow는 넓은 빈 공간으로
                    차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
-    카메라 구간 판단 (section_step): 양옆 다 비고 + 차선이 보이면 들어가고, 양옆 다 벽이면
-                   나온다. 한쪽만 보이면 그대로. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
-    속도 상한 (speed_limit): 라이다 구간에서 노란 테이프(차선)가 보이면 = 카메라 구간 바로 앞이면
-                   속도를 lane_ahead_speed_mps 이하로 자른다. 빠르게 들어가면 구간 판단이 바뀌기 전까지
-                   gap follow가 벽 없는 곳에서 차를 차선 밖으로 돌린다. 카메라 구간 안에서는 자르지 않는다.
-                   lane_ahead_speed_mps가 0이면 끈다.
+    카메라 구간 판단 (section_step): 차선이 보이고 옆 벽이 enter_open_sides쪽 이상 비면 들어가고,
+                   양옆 다 벽이면 나온다. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
+                   enter_open_sides 1 = 한쪽 벽만 끝나도 넘겨받는다 (2026-12-03~). 2 = 양쪽 다 끝나야
+                   (그 전 규칙). 2면 한쪽 벽이 먼저 끝나는 동안 gap follow가 빈 쪽으로 차를 돌려
+                   차선 밖으로 샜다 (실차). 나오는 규칙(양쪽 다 벽)은 그대로라 들어가고 나오는 기준이 달라
+                   깜빡이지 않는다.
+    속도 상한 (speed_cap_active): 카메라 구간 바로 앞(라이다 구간인데 노란 테이프가 보임)과
+                   카메라 구간에 들어간 뒤 entry_settle_s 동안 속도를 lane_ahead_speed_mps 이하로 자른다.
+                   빠르게 들어가면 넘겨받기 전에 gap follow가 차를 돌리고, 넘겨받은 직후 차선 추종이
+                   자리 잡기 전에 차선을 벗어난다 (실차). lane_ahead_speed_mps가 0이면 끈다.
 """
 
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -52,13 +56,14 @@ def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min
             bool(np.count_nonzero(band & (y < 0)) >= min_points))
 
 
-def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s) -> tuple:
+def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_open_sides=2) -> tuple:
     """
     카메라 구간 상태 한 스텝. (camera, since_s)를 돌려준다.
     since_s는 '바꾸고 싶은 상태'가 시작된 시각이다. 차선 조건이 있어야 라이다 구간의 넓은
-    코너를 카메라 구간으로 착각하지 않는다.
+    코너를 카메라 구간으로 착각하지 않는다. enter_open_sides = 들어갈 때 비어야 하는 옆 수 (1 또는 2).
     """
-    want = (left and right) if camera else (not left and not right and lane_seen)
+    open_sides = int(not left) + int(not right)
+    want = (left and right) if camera else (lane_seen and open_sides >= enter_open_sides)
     if not want:
         return camera, None
     since_s = now_s if since_s is None else since_s
@@ -81,13 +86,25 @@ def select(*, camera_section, gap_fresh, lane_ok) -> str:
 # 노드
 # =====================================================================
 
-def speed_limit(speed, camera_section, lane_seen, cap) -> float:
-    """카메라 구간 밖에서 차선이 보이면 속도를 cap 이하로. cap이 0 이하면 끔. 구간 안, 차선 안 보임, 후진은 그대로."""
-    return min(speed, cap) if cap > 0 and lane_seen and not camera_section else speed
+def speed_cap_active(camera_section, lane_seen, in_section_s, settle_s, cap) -> bool:
+    """
+    속도 상한을 걸지. 라이다 구간: 차선이 보이면 (카메라 구간 바로 앞).
+    카메라 구간: 들어간 지 settle_s가 안 됐으면 (차선 추종이 자리 잡는 동안). cap이 0 이하면 끔.
+    """
+    if cap <= 0:
+        return False
+    return in_section_s < settle_s if camera_section else lane_seen
+
+
+def speed_limit(speed, active, cap) -> float:
+    """active면 속도를 cap 이하로. 상한보다 느리거나 후진이면 그대로."""
+    return min(speed, cap) if active else speed
 
 
 PARAMS = {
-    'lane_ahead_speed_mps': 3.0,
+    'lane_ahead_speed_mps': 1.5,
+    'entry_settle_s': 1.0,
+    'enter_open_sides': 1,
     'lane_timeout_s': 0.5,
     'cmd_timeout_s': 0.2,
     'wall_near_m': 0.20,
@@ -109,6 +126,7 @@ class DriveSelectorNode(Node):
         self.lane = None                             # (중앙선 Path, 받은 시각)
         self.scan = None
         self.camera_section, self.since_s = False, None
+        self.entered_s = None                        # 카메라 구간에 들어간 시각
         self.mode = None
         self.limiting = False                        # 카메라 구간 앞 속도 상한이 걸려 있는지 (로그용)
 
@@ -134,9 +152,12 @@ class DriveSelectorNode(Node):
                                        p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])
             was = self.camera_section
             self.camera_section, self.since_s = section_step(
-                self.camera_section, self.since_s, left, right, lane_seen, now_s, p['switch_hold_s'])
+                self.camera_section, self.since_s, left, right, lane_seen, now_s, p['switch_hold_s'],
+                p['enter_open_sides'])
             if self.camera_section != was:
-                self.get_logger().info('카메라 구간 진입' if self.camera_section else '라이다 구간 복귀')
+                self.entered_s = now_s if self.camera_section else None
+                self.get_logger().info(f'카메라 구간 진입 (옆 벽 왼쪽 {left}, 오른쪽 {right})' if self.camera_section
+                                       else '라이다 구간 복귀')
 
         mode = select(camera_section=self.camera_section, gap_fresh=fresh['gap'],
                       lane_ok=lane_seen and fresh['lane'])
@@ -144,9 +165,11 @@ class DriveSelectorNode(Node):
             self.get_logger().info(f'주행 방식: {self.mode} → {mode}')
             self.mode = mode
 
-        limiting = p['lane_ahead_speed_mps'] > 0 and lane_seen and not self.camera_section
+        in_section_s = now_s - self.entered_s if self.entered_s is not None else 0.0
+        limiting = speed_cap_active(self.camera_section, lane_seen, in_section_s, p['entry_settle_s'],
+                                    p['lane_ahead_speed_mps'])
         if limiting != self.limiting:
-            self.get_logger().info(f"차선 보임: 속도 상한 {p['lane_ahead_speed_mps']} m/s" if limiting
+            self.get_logger().info(f"카메라 구간 앞·진입 직후: 속도 상한 {p['lane_ahead_speed_mps']} m/s" if limiting
                                    else '속도 상한 해제')
             self.limiting = limiting
 
@@ -157,7 +180,7 @@ class DriveSelectorNode(Node):
             cmd = self.cmd[mode][0].drive               # 받은 메시지는 고치지 않고 값만 옮긴다
             out.drive.steering_angle = cmd.steering_angle
             out.drive.steering_angle_velocity = cmd.steering_angle_velocity
-            out.drive.speed = speed_limit(cmd.speed, self.camera_section, lane_seen, p['lane_ahead_speed_mps'])
+            out.drive.speed = speed_limit(cmd.speed, limiting, p['lane_ahead_speed_mps'])
             out.drive.acceleration = cmd.acceleration
             out.drive.jerk = cmd.jerk
         self.pub_drive.publish(out)
