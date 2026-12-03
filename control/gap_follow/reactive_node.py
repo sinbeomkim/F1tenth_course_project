@@ -428,6 +428,9 @@ class ReactiveFollowGap(Node):
         """
         free = np.asarray(free_space_ranges, dtype=float)
         starts, ends = self.find_runs(free > 0.0)
+        # 깊이 점수를 매기기 전에 너무 짧은 연속 구간을 제외한다.
+        wide = (ends - starts) >= self.min_gap_beams
+        starts, ends = starts[wide], ends[wide]
         if starts.size == 0:
             return 0, 0
 
@@ -962,7 +965,7 @@ class ReactiveFollowGap(Node):
         # 문턱이 과해서 후보가 사라지면 min_clearance까지만 낮춘다.
         # 0까지 풀면 벽에 닿은 상태에서도 그 벽 방향이 최장 Gap으로
         # 뽑혀 최대 조향으로 돌진한다.
-        if gap_end - gap_start < self.min_gap_beams:
+        if gap_end == gap_start and threshold > self.min_clearance:
             gap_start, gap_end = self.find_max_gap(
                 np.where(free >= self.min_clearance, select_view, 0.0)
             )
