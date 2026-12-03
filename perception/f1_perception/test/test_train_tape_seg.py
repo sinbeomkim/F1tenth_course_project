@@ -1,5 +1,7 @@
 """테이프 분할 학습 도구 (train_tape_seg)의 계산 확인. torch 없는 것부터."""
+import json
 import os
+import sys
 
 import cv2
 import numpy as np
@@ -146,6 +148,13 @@ def test_build_model_output_shape():
     assert tuple(out.shape) == (1, 1, 228, 480)
 
 
+def test_build_model_fast_batchnorm_stats():
+    # MobileNetV3 기본 momentum 0.01이면 짧은 학습에서 평가 모드 통계가 안 따라와 평가 IoU가 0이었다 (12-03)
+    torch = need_torch()
+    momenta = {m.momentum for m in t.build_model(False).modules() if isinstance(m, torch.nn.BatchNorm2d)}
+    assert momenta == {0.1}
+
+
 def test_build_model_download_failure_message(monkeypatch):
     need_torch()
     import torchvision.models.segmentation as seg
@@ -189,3 +198,36 @@ def test_export_onnx_roundtrip(tmp_path):
     session = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
     assert [i.name for i in session.get_inputs()] == ['image']
     assert [o.name for o in session.get_outputs()] == ['logits']
+
+
+# ---------------------------------------------------------------- 전체 실행
+
+def test_main_fails_fast_without_onnx(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'onnx', None)      # import onnx가 실패하게
+    out = tmp_path / 'out'
+    with pytest.raises(SystemExit) as err:
+        t.main(['--train', str(tmp_path), '--val', str(tmp_path), '--out', str(out)])
+    assert 'onnx' in str(err.value)
+    assert not out.exists()                             # 학습 전에 멈췄다
+
+
+def test_main_smoke(tmp_path):
+    need_torch()
+    pytest.importorskip('onnx')
+    pytest.importorskip('rclpy')    # HSV 비교의 yellow_mask가 ROS 노드 파일에 있다 (Jetson에서만 돈다)
+    train, val, out = tmp_path / 'train', tmp_path / 'val', tmp_path / 'out'
+    train.mkdir()
+    val.mkdir()
+    for k, x in enumerate((60, 150, 260, 380)):
+        write_pair(train, f'f{k}', *scene(x=x))
+        write_pair(val, f'f{k}', *scene(x=x + 20))
+    assert t.main(['--train', str(train), '--val', str(val), '--out', str(out),
+                   '--epochs', '2', '--batch', '2', '--no-pretrained']) == 0
+    for name in ('best.pt', 'tape_seg.onnx', 'tape_seg.json'):
+        assert (out / name).exists()
+    info = json.loads((out / 'tape_seg.json').read_text(encoding='utf-8'))
+    assert info['n_train'] == 4
+    assert (info['input_width'], info['input_height']) == (480, 228)
+    assert info['source_crop'] is None
+    assert 0 <= info['val_iou_model'] <= 1 and 0 <= info['val_iou_hsv'] <= 1
+    assert len(os.listdir(out / 'preview')) == 4

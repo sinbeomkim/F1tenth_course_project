@@ -24,6 +24,7 @@ setup(
         'console_scripts': [
             'lane_detection_node = f1_perception.lane_detection_node:main',
             'check_mask = f1_perception.check_mask:main',
+            'train_tape_seg = f1_perception.train_tape_seg:main',
             'sim_camera_node = f1_perception.sim_camera_node:main',
         ],
     },

@@ -13,7 +13,13 @@ preview/를 쓴다. 결과물은 git에 넣지 않는다. 설계: Claude Doc '�
 데이터·전처리·지표 함수는 torch 없이 돈다 (노드가 preprocess를 다시 쓴다). torch는 학습 함수 안에서만 import한다.
 """
 
+import argparse
+import datetime
+import importlib
+import json
 import os
+import subprocess
+import sys
 
 import cv2
 import numpy as np
@@ -113,12 +119,18 @@ def build_model(pretrained: bool):
     """LR-ASPP MobileNetV3-Large, 출력 1채널(테이프 logit). pretrained면 ImageNet backbone 가중치를 쓴다."""
     from torchvision.models import MobileNet_V3_Large_Weights
     from torchvision.models.segmentation import lraspp_mobilenet_v3_large
+    import torch
     backbone = MobileNet_V3_Large_Weights.IMAGENET1K_V1 if pretrained else None
     try:
-        return lraspp_mobilenet_v3_large(weights=None, weights_backbone=backbone, num_classes=1)
+        model = lraspp_mobilenet_v3_large(weights=None, weights_backbone=backbone, num_classes=1)
     except OSError as err:      # 내려받기 실패 (URLError도 OSError다)
         raise SystemExit(f'사전학습 가중치를 못 받았다 ({err}). 인터넷이 되는 곳에서 받은 mobilenet_v3_large-*.pth를 '
                          '~/.cache/torch/hub/checkpoints/에 두거나, --no-pretrained로 처음부터 학습한다') from err
+    # 백본 기본 momentum 0.01은 수십 장·수백 걸음 학습에서 평가 모드 통계가 못 따라온다 (평가 IoU 0)
+    for m in model.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.momentum = 0.1
+    return model
 
 
 def loss_fn(logits, target):
@@ -171,3 +183,143 @@ def export_onnx(model, path: str, height: int, width: int) -> float:
     if diff > 1e-3:
         raise RuntimeError(f'ONNX 출력이 torch와 {diff:.2e} 다르다 (허용 1e-3): {path}')
     return diff
+
+
+# =====================================================================
+# 학습 실행
+# =====================================================================
+
+NEEDED = ('torch', 'torchvision', 'onnx', 'onnxruntime')
+
+
+def hsv_masks(images: list, low, high) -> list:
+    """지금 노드의 HSV 방식(yellow_mask) 마스크. 비교 기준."""
+    from f1_perception.lane_detection_node import yellow_mask    # ROS 노드 파일이라 여기서만 import
+    return [yellow_mask(image, low, high) > 0 for image in images]
+
+
+def paint(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """마스크를 자홍색으로 칠한 사본 (check_mask와 같은 색)."""
+    out = image.copy()
+    out[mask] = (255, 0, 255)
+    return out
+
+
+def git_commit():
+    try:
+        r = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=os.path.dirname(os.path.abspath(__file__)),
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:       # colcon install 폴더처럼 git 저장소가 아닌 곳
+        return None
+    return r.stdout.strip() or None
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description='테이프 분할 모델 학습 (LR-ASPP MobileNetV3)')
+    parser.add_argument('--train', required=True, help='학습 폴더 (<이름>_image.png + <이름>_mask.png)')
+    parser.add_argument('--val', required=True, help='평가 폴더 (학습에 넣지 않는다)')
+    parser.add_argument('--out', default=os.path.expanduser(f'~/models/tape_seg_{datetime.date.today():%m%d}'),
+                        help='결과 폴더 (기본 ~/models/tape_seg_<MMDD>)')
+    parser.add_argument('--epochs', type=int, default=200)
+    parser.add_argument('--batch', type=int, default=8)
+    parser.add_argument('--lr', type=float, default=1e-3)
+    parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--config', help='HSV 비교에 쓸 lane_detection.yaml (기본: 코드 기본값)')
+    parser.add_argument('--no-pretrained', action='store_true', help='ImageNet 가중치 없이 (인터넷이 없을 때)')
+    args = parser.parse_args(argv)
+
+    # 200 에폭을 돈 뒤 내보내기에서 죽지 않게 먼저 본다
+    missing = []
+    for name in NEEDED:
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            missing.append(name)
+    if missing:
+        raise SystemExit(f'없는 패키지: {", ".join(missing)}. torch·torchvision·onnxruntime은 '
+                         'install_scripts/jetson_setup.sh, onnx는 pip3 install onnx '
+                         '(먼저 --dry-run으로 torch·numpy 판이 안 바뀌는지 본다)')
+    import torch
+
+    rng = np.random.default_rng(args.seed)
+    torch.manual_seed(args.seed)
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    train_x, train_y, _ = load_set(args.train)
+    val_x, val_y, val_paths = load_set(args.val)
+    if train_x[0].shape != val_x[0].shape:
+        raise ValueError(f'학습 {train_x[0].shape[1]}x{train_x[0].shape[0]}와 '
+                         f'평가 {val_x[0].shape[1]}x{val_x[0].shape[0]} 크기가 다르다')
+    height, width = train_x[0].shape[:2]
+    print(f'장치 {device}')
+    print(f'학습 {len(train_x)}장, 평가 {len(val_x)}장, 크기 {width}x{height}')
+
+    os.makedirs(args.out, exist_ok=True)
+    best_path = os.path.join(args.out, 'best.pt')
+    model = build_model(not args.no_pretrained).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+    best_iou, best_epoch = -1.0, 0
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        order = rng.permutation(len(train_x))
+        total = 0.0
+        for start in range(0, len(order), args.batch):
+            batch = [augment(train_x[i], train_y[i], rng) for i in order[start:start + args.batch]]
+            x = torch.from_numpy(np.stack([preprocess(image) for image, _ in batch])).to(device)
+            y = torch.from_numpy(np.stack([mask for _, mask in batch]).astype(np.float32))[:, None].to(device)
+            loss = loss_fn(model(x)['out'], y)
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(batch)
+        schedule.step()
+        iou = dataset_iou(predict(model, val_x, device), val_y)
+        if iou > best_iou:
+            best_iou, best_epoch = iou, epoch
+            torch.save(model.state_dict(), best_path)
+        if epoch % 10 == 0 or epoch == args.epochs:
+            print(f'에폭 {epoch}/{args.epochs}  loss {total / len(order):.4f}  '
+                  f'평가 IoU {iou:.3f} (최고 {best_iou:.3f}, 에폭 {best_epoch})')
+
+    model.load_state_dict(torch.load(best_path, map_location=device))
+    export_onnx(model, os.path.join(args.out, 'tape_seg.onnx'), height, width)
+
+    from f1_perception.lane_detection_node import PARAMS
+    low, high = PARAMS['hsv_low'], PARAMS['hsv_high']
+    if args.config:
+        import yaml
+        with open(args.config) as f:
+            p = yaml.safe_load(f)['/**']['ros__parameters']
+        low, high = p.get('hsv_low', low), p.get('hsv_high', high)
+    preds, hsv = predict(model, val_x, device), hsv_masks(val_x, low, high)
+    iou_model, iou_hsv = dataset_iou(preds, val_y), dataset_iou(hsv, val_y)
+
+    info = {
+        'input_width': width, 'input_height': height, 'channel_order': 'RGB',
+        'mean': list(MEAN), 'std': list(STD), 'threshold': THRESHOLD,
+        'train_dir': os.path.abspath(args.train), 'val_dir': os.path.abspath(args.val),
+        'n_train': len(train_x), 'n_val': len(val_x),
+        'val_iou_model': iou_model, 'val_iou_hsv': iou_hsv, 'hsv_low': list(low), 'hsv_high': list(high),
+        'best_epoch': best_epoch, 'epochs': args.epochs,
+        'date': datetime.datetime.now().isoformat(timespec='seconds'), 'git_commit': git_commit(),
+        'source_crop': None,    # 원본 1920x1200에서 자른 행. 노드 연결 때 채운다
+    }
+    with open(os.path.join(args.out, 'tape_seg.json'), 'w', encoding='utf-8') as f:
+        json.dump(info, f, ensure_ascii=False, indent=2)
+
+    preview = os.path.join(args.out, 'preview')
+    os.makedirs(preview, exist_ok=True)
+    for path, image, label, pred, h in zip(val_paths, val_x, val_y, preds, hsv):
+        name = os.path.basename(path).replace('_image.png', '.png')
+        # 원본 | 정답 | 모델 | HSV
+        cv2.imwrite(os.path.join(preview, name), np.hstack([image, paint(image, label), paint(image, pred),
+                                                            paint(image, h)]))
+    print(f'결과: {args.out}')
+    print(f'모델 IoU {iou_model:.3f} / HSV IoU {iou_hsv:.3f}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
