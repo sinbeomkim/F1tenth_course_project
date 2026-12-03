@@ -123,8 +123,7 @@ def main():
         center = detect_center(img, homography, prev, p)
         if center is not None:
             prev, last_found = center, t[i]
-            gx = np.linspace(p['view_min_m'], p['view_max_m'], 20)
-            pts = np.column_stack([gx, center(gx), np.ones(20)]) @ to_image.T
+            pts = np.column_stack([center, np.ones(len(center))]) @ to_image.T
             cv2.polylines(img, [np.int32(pts[:, :2] / pts[:, 2:])], False, (0, 0, 255), 8, cv2.LINE_AA)
         frame[CAM_BOX[1]:CAM_BOX[3], CAM_BOX[0]:CAM_BOX[2]] = cv2.resize(
             img, (CAM_BOX[2] - CAM_BOX[0], CAM_BOX[3] - CAM_BOX[1]), interpolation=cv2.INTER_AREA)
