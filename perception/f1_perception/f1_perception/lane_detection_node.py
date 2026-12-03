@@ -30,7 +30,7 @@ from sensor_msgs.msg import Image
 
 from f1_perception.tape_model import TapeModel
 
-STRAIGHT = np.poly1d([0.0])
+STRAIGHT = np.array([[0.0, 0.0], [5.0, 0.0]])     # 정면 직선 중앙선 (점들, base_link)
 
 
 # =====================================================================
@@ -73,50 +73,99 @@ def ground_lines(mask: np.ndarray, homography: np.ndarray, stride: int = 4, min_
     return lines
 
 
-def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range, min_points: int = 20,
+def center_y(center: np.ndarray, x):
+    """중앙선 점들에서 앞 x [m]의 y. 차에서 멀어지는 동안의 점만 쓴다 (커브에서 옆으로 도는 뒷부분은 x로 못 찾는다)."""
+    turn = np.flatnonzero(np.diff(center[:, 0]) <= 0)
+    near = center[:turn[0] + 1] if len(turn) else center
+    return np.interp(x, near[:, 0], near[:, 1])
+
+
+def tape_path(points: np.ndarray, step: float = 0.05) -> np.ndarray:
+    """
+    테이프 한 줄의 점들 → 차에 가까운 끝부터 테이프를 따라 약 step 간격으로 늘어선 점 (M, 2).
+
+    점을 step 칸으로 묶고, 이웃 칸을 따라 한쪽 끝에서 몇 칸째인지 세어 같은 칸째끼리 평균한다 (테이프 폭 방향이
+    한 점으로 모인다). 끝은 아무 칸에서 가장 먼 칸이고, 두 끝 중 차에 가까운 쪽에서 센다. 서로 이어진 칸이 가장 많은
+    무리만 쓴다 (차에 가까운 무리를 쓰면 범퍼 앞 작은 노란 조각이 차선을 대신했다, 2026-12-03 CCW_9 bag).
+    """
+    _, inverse = np.unique(np.floor(points / step).astype(int), axis=0, return_inverse=True)
+    inverse = inverse.ravel()
+    cells = np.stack([np.bincount(inverse, points[:, k]) for k in (0, 1)], axis=1) / np.bincount(inverse)[:, None]
+    gap = cells[:, None] - cells[None]
+    linked = np.hypot(gap[..., 0], gap[..., 1]) < 2.5 * step
+
+    def hops_from(i):
+        hops = np.full(len(cells), -1)
+        hops[i], front = 0, [i]
+        while len(front):
+            front = np.flatnonzero(linked[front].any(axis=0) & (hops < 0))
+            hops[front] = hops.max() + 1
+        return hops
+
+    largest, seen = np.zeros(len(cells), bool), np.zeros(len(cells), bool)
+    while not seen.all():
+        group = hops_from(int(np.argmin(seen))) >= 0
+        seen |= group
+        if group.sum() > largest.sum():
+            largest = group
+    a = int(np.argmax(hops_from(int(np.argmax(largest)))))
+    from_a = hops_from(a)
+    b = int(np.argmax(from_a))
+    hops = from_a if np.hypot(*cells[a]) <= np.hypot(*cells[b]) else hops_from(b)
+    return np.array([cells[hops == h].mean(axis=0) for h in range(hops.max() + 1)])
+
+
+def fit_center(lines: list, previous: np.ndarray, lane_width_m: float, view_range, min_points: int = 20,
                steady: bool = True):
     """
-    테이프 덩어리들로 차선 중앙선 y = c(x)를 맞춘다. 못 맞추면 None.
+    테이프 덩어리들로 차선 중앙선을 만든다. 중앙선 = 차에 가까운 쪽부터 늘어선 점 (N, 2). 못 만들면 None.
 
-    덩어리마다 차에 가장 가까운 끝이 직전 중앙선의 왼쪽인지 오른쪽인지로 나눈다. 점
-    하나하나를 나누면 커브의 먼 쪽에서 오른쪽 선이 y > 0으로 넘어와 왼쪽으로 잘못 나뉘지만,
-    가까운 끝은 커브에서도 제 쪽에 있다. 그 끝이 중앙선에서 차선 폭보다 멀면 차선 밖
-    물체로 본다. 선마다 다항식을 맞추고 차선 폭의 절반만큼 안쪽으로 옮겨 중앙선 후보로
-    쓴다. 둘 다 있으면 평균, 커브에서 한쪽만 보이면 그 한쪽만 쓴다.
+    덩어리마다 테이프를 따라 줄 세운다 (tape_path). 차에 가까운 끝이 직전 중앙선의 왼쪽인지 오른쪽인지로 좌/우 선을
+    나눈다. 점 하나하나를 나누면 커브의 먼 쪽에서 오른쪽 선이 y > 0으로 넘어와 왼쪽으로 잘못 나뉘지만, 가까운 끝은
+    커브에서도 제 쪽에 있다. 그 끝이 중앙선에서 차선 폭보다 멀면 차선 밖 물체로 본다. 가까운 끝이 이미 나눈 테이프의
+    먼 끝에서 차선 폭 절반 안이면 그 테이프가 이어진 것이다 (급한 커브에서 꺾이는 곳의 마스크가 끊겨, 차 앞을
+    가로지르는 바깥 테이프 조각이 따로 잡히고 가까운 끝이 차 정면에 온다).
+
+    테이프 점마다 테이프에 직각으로 차선 폭 절반만큼 안쪽으로 옮긴 점이 중앙선 후보다. y = f(x) 곡선 하나로 맞추면
+    차 앞을 옆으로 가로지르는 커브 바깥 테이프를 나타낼 수 없어 중앙선이 반대로 나왔다 (2026-12-03 CCW_9, CCW_10
+    bag: 왼쪽 커브에서 오른쪽으로 꺾어 테이프를 넘었다). 커브 안쪽 모서리에서 같은 쪽 테이프에 차선 폭 절반보다
+    가까워진 후보는 버리고, 남은 후보를 다시 줄 세운다 (좌/우 후보가 겹치는 곳은 평균된다).
     """
-    sides = {1: [], -1: []}
+    half = lane_width_m / 2
+    paths = []
     for points in lines:
         x, y = points[:, 0], points[:, 1]
         keep = np.isfinite(x) & np.isfinite(y) & (x > view_range[0]) & (x < view_range[1])
-        if np.count_nonzero(keep) < min_points:
-            continue
-        x, y = x[keep], y[keep]
-        i = int(np.argmin(x))
-        # 직전 중앙선이 한 번 튀면 바깥 테이프를 반대쪽 선으로 보고 거꾸로 꺾는다 (2026-12-03 B_4). 차 앞 0.15 m 안으로 묶는다
-        reference = previous(x[i])
-        offset = y[i] - (np.clip(reference, -0.15, 0.15) if steady else reference)
-        if abs(offset) <= lane_width_m:
-            sides[1 if offset > 0 else -1].append((x, y))
+        if np.count_nonzero(keep) >= min_points:
+            path = tape_path(points[keep])
+            # 15 cm보다 짧은 조각은 방향을 알 수 없다. 범퍼 앞 조각이 옆 테이프의 좌/우를 바꿔 조향이 튀었다 (CCW_9 bag)
+            if np.hypot(*np.diff(path, axis=0).T).sum() >= 0.15:
+                paths.append(path)
+
+    sided = []                                    # (테이프 점, 왼쪽 1 / 오른쪽 -1), 차에 가까운 것부터
+    for path in sorted(paths, key=lambda p: np.hypot(*p[0])):
+        gap, sign = min(((np.hypot(*(path[0] - t[-1])), s) for t, s in sided), default=(np.inf, 0))
+        if gap > half:
+            # 직전 중앙선이 한 번 튀면 바깥 테이프를 반대쪽 선으로 보고 거꾸로 꺾는다 (2026-12-03 B_4). 차 앞 0.15 m 안으로 묶는다
+            reference = center_y(previous, path[0, 0])
+            offset = path[0, 1] - (np.clip(reference, -0.15, 0.15) if steady else reference)
+            if abs(offset) > lane_width_m:
+                continue
+            sign = 1 if offset > 0 else -1
+        sided.append((path, sign))
 
     candidates = []
-    for sign, parts in sides.items():
-        if parts:
-            xs = np.concatenate([p[0] for p in parts])
-            ys = np.concatenate([p[1] for p in parts])
-            # 앞뒤로 짧게 보이면 2차 곡선이 튄다. 0.4 m보다 짧으면 직선으로 맞춘다.
-            degree = 2 if np.ptp(xs) > 0.4 else 1
-            line = np.poly1d(np.polyfit(xs, ys, degree))
-            # 선에 직각으로 옮긴다. 옆으로만 옮기면 커브에서 중앙선이 바깥 테이프에 붙어 늦게 꺾는다 (2026-12-03 B_1)
-            u = np.linspace(xs.min(), xs.max(), 30)
-            slope = line.deriv()(u)
-            shift = sign * lane_width_m / 2 / np.hypot(1.0, slope)
-            x_center = u + shift * slope
-            if steady and np.ptp(x_center) < 0.5:      # 짧은 구간에 2차를 맞추면 구간 밖이 크게 튄다
-                degree = 1
-            candidates.append(np.poly1d(np.polyfit(x_center, line(u) - shift, degree)))
-    if not candidates:
-        return None
-    return sum(candidates[1:], candidates[0]) / len(candidates)
+    for path, sign in sided:
+        i = np.arange(len(path))
+        heading = path[np.minimum(i + 2, len(path) - 1)] - path[np.maximum(i - 2, 0)]
+        heading /= np.maximum(np.hypot(heading[:, 0], heading[:, 1]), 1e-9)[:, None]
+        center = path - sign * half * np.stack([-heading[:, 1], heading[:, 0]], axis=1)
+        same_side = np.vstack([t for t, s in sided if s == sign])
+        gap = center[:, None] - same_side[None]
+        candidates.append(center[np.hypot(gap[..., 0], gap[..., 1]).min(axis=1) > 0.9 * half])
+    center = np.vstack(candidates) if candidates else np.empty((0, 2))
+    # tape_path가 낸 점은 약 0.1 m 간격이라 그 간격으로 다시 줄 세운다
+    return tape_path(center, step=0.1) if len(center) else None
 
 
 def tape_length(lines, view_range) -> float:
@@ -129,8 +178,8 @@ def tape_length(lines, view_range) -> float:
     return longest
 
 
-def detect_center(bgr, homography, previous, p, model=None, start_m=0.0) -> np.poly1d:
-    """영상 한 장 → 중앙선 (못 찾으면 None). p는 노드 파라미터 dict."""
+def detect_center(bgr, homography, previous, p, model=None, start_m=0.0) -> np.ndarray:
+    """영상 한 장 → 중앙선 점 (N, 2) (못 찾으면 None). p는 노드 파라미터 dict."""
     mask = model.mask(bgr) if model else yellow_mask(bgr, p['hsv_low'], p['hsv_high'])
     lines = ground_lines(mask, homography, p['mask_stride_px'], p['min_blob_area_px'])
     if start_m and tape_length(lines, (p['view_min_m'], p['view_max_m'])) < start_m:
@@ -189,11 +238,13 @@ class LaneDetectionNode(Node):
         if center is None:
             return
         self.center, self.last_found_s = center, now_s
-        xs = np.linspace(self.p['view_min_m'], self.p['view_max_m'], self.p['path_points'])
+        # 중앙선을 따라 같은 간격으로 path_points개 (보인 테이프 범위만, 앞으로 늘이지 않는다)
+        along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(center, axis=0).T))])
+        at = np.linspace(0.0, along[-1], self.p['path_points'])
         path = Path()
         path.header.stamp = msg.header.stamp
         path.header.frame_id = 'base_link'
-        for x, y in zip(xs, center(xs)):
+        for x, y in zip(np.interp(at, along, center[:, 0]), np.interp(at, along, center[:, 1])):
             pose = PoseStamped()
             pose.header = path.header
             pose.pose.position.x, pose.pose.position.y = float(x), float(y)
