@@ -224,8 +224,12 @@ class ReactiveFollowGap(Node):
         self.min_gap_beams = 2 * self.smoothing_window
         # 이 거리 안쪽 깊이 차이는 동률로 보고 폭으로 가른다 [m].
         self.depth_quantum = 0.25
-        # 직전에 고른 Gap은 이만큼 더 깊은 것으로 쳐 준다 [m].
-        self.gap_hold_bonus = 0.50
+        # 직전에 고른 Gap은 이만큼 더 깊은 것으로 쳐 준다 [m]. 2026-12-03: 0.5 → 2.0. 장애물 앞에서 양쪽 깊이가
+        # 스캔마다 1 m 넘게 출렁여 좌우로 뒤집혔다 (bag 재생: 20° 넘는 목표 뒤집힘 21/23/40 → 7/4/6번)
+        self.gap_hold_bonus = 2.0
+        # 직전 목표가 이 빔 수 안에서 구간 경계 밖으로 밀려나도 그 구간을 같은 길로 본다 (이 LiDAR 약 10°).
+        # 구간이 줄어 경계 밖이 되자 같은 길로 안 봐서 반대쪽으로 뒤집혔다 (2026-12-03 23:36:25.85 bag)
+        self.gap_hold_beams = 40
         # 이보다 짧게 끊긴 0(측정 실패)은 이웃 값으로 메운다.
         self.max_dropout_beams = self.smoothing_window // 2
 
@@ -438,11 +442,12 @@ class ReactiveFollowGap(Node):
         depths = np.array([free[s:e].max() for s, e in zip(starts, ends)])
 
         if self.previous_best_index is not None:
-            holding = (
-                (starts <= self.previous_best_index)
-                & (self.previous_best_index < ends)
-            )
-            depths[holding] += self.gap_hold_bonus
+            # 직전 목표에서 가장 가까운 구간 (안에 있으면 거리 0)
+            p = self.previous_best_index
+            away = np.maximum(0, np.maximum(starts - p, p - (ends - 1)))
+            nearest = int(np.argmin(away))
+            if away[nearest] <= self.gap_hold_beams:
+                depths[nearest] += self.gap_hold_bonus
 
         # 깊이 등급에 (배열 크기 + 1)을 곱하면 폭은 절대 깊이를 못 이긴다.
         # 즉 깊이가 같을 때만 폭이 결정에 쓰인다.
@@ -463,6 +468,10 @@ class ReactiveFollowGap(Node):
         대신 '가장 긴 연속 동률 구간의 중앙'을 고른다. 동률 빔 전체의
         중앙을 쓰면 안 되는데, 벽 앞에 장애물이 있을 때 동률 구간이
         좌우로 쪼개지고 그 둘의 중앙이 정확히 장애물을 가리키기 때문이다.
+
+        직전 목표가 이 구간(± gap_hold_beams)에 있었으면 가장 긴 묶음 대신 직전 목표에 가장 가까운
+        묶음을 고른다. 장애물 앞에서 구간이 얕아지면 가장 깊은 빔이 구간 반대쪽 끝으로 옮겨 가
+        목표가 좌우로 튀었다 (2026-12-03 23:36:25.85 bag).
         """
         if end_i <= start_i:
             return start_i
@@ -470,8 +479,12 @@ class ReactiveFollowGap(Node):
         gap = np.asarray(ranges[start_i:end_i], dtype=float)
         plateau = gap >= gap.max() - 1e-6
         starts, ends = self.find_runs(plateau)
-        longest = int(np.argmax(ends - starts))
-        return start_i + int((starts[longest] + ends[longest] - 1) // 2)
+        pick = int(np.argmax(ends - starts))
+        p = self.previous_best_index
+        if p is not None and start_i - self.gap_hold_beams <= p < end_i + self.gap_hold_beams:
+            away = np.maximum(0, np.maximum(start_i + starts - p, p - (start_i + ends - 1)))
+            pick = int(np.argmin(away))
+        return start_i + int((starts[pick] + ends[pick] - 1) // 2)
 
     # =================================================================
     # 제어
