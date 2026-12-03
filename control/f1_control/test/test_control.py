@@ -5,9 +5,31 @@ import math
 import numpy as np
 import pytest
 
-from f1_control.lane_follow_node import lane_command, lane_steering, odom_to_rear_axle, pose_at, shift_path
+from f1_control.lane_follow_node import (lane_command, lane_speed, lane_steering, odom_to_rear_axle, pose_at,
+                                         shift_path)
 
 WHEELBASE = 0.3302
+
+
+def path(*corners, n=20):
+    """꼭짓점들을 잇는 중앙선 점들 (차에 가까운 것부터)."""
+    return np.vstack([np.linspace(a, b, n, endpoint=False) for a, b in zip(corners[:-1], corners[1:])] + [corners[-1:]])
+
+
+def test_lane_speed_fast_only_on_long_straight_center():
+    # 값은 2026-12-03 lap2 bag: 직선에서 중앙선이 돌아간 각도 0.10~0.33 rad, 보이는 길이 1.1~1.4 m
+    straight = path((0.6, 0.0), (1.9, 0.12))
+    assert lane_speed(straight, 1.0, 1.4) == 1.4
+    corner = path((0.6, 0.0), (0.9, 0.0), (0.9, 1.0))           # 출구처럼 앞에서 왼쪽으로 꺾인다
+    assert lane_speed(corner, 1.0, 1.4) == 1.0
+    short = path((0.6, 0.0), (0.85, 0.0))                       # 파이프 통로 입구: 중앙선 0.25 m, 각도를 알 수 없다
+    assert lane_speed(short, 1.0, 1.4) == 1.0
+    assert 1.0 < lane_speed(path((0.6, 0.0), (1.5, 0.35)), 1.0, 1.4) < 1.4     # 0.37 rad: 그 사이 속도
+    assert lane_speed(path((0.6, 0.0), (1.6, 0.0), (1.9, 0.08)), 1.0, 1.4) == 1.4   # 끝만 살짝 휘면 직선
+
+
+def test_lane_speed_off_when_straight_speed_not_above_curve_speed():
+    assert lane_speed(path((0.6, 0.0), (1.9, 0.0)), 1.0, 0.0) == 1.0
 
 
 def test_lane_command_steers_toward_center():
