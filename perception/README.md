@@ -44,7 +44,8 @@ ros2 topic hz /flir_camera/image_raw        # 영상이 나오는지
   - 폴더에는 `<이름>_image.png` + `<이름>_mask.png`(흰색 = 테이프) 짝, 모두 같은 크기. 결과는 `~/models/tape_seg_<MMDD>/`
     (`best.pt`, `tape_seg.onnx`, `tape_seg.json`, `preview/` = 원본 | 정답 | 모델 | HSV). **git에 넣지 않는다.**
     같은 날 다시 돌리면 덮어쓰므로 남길 결과는 `--out`으로 다른 폴더를 준다.
-  - 오래 걸리므로 SSH가 끊겨도 계속 돌게 `tmux` 안에서, 또는 `nohup … > train.log 2>&1 &`로 돌린다.
+  - SSH가 끊겨도 계속 돌게 `tmux` 안에서, 또는 `nohup <torch Python> -u -m … > train.log 2>&1 &`로 돌린다
+    (`-u`가 없으면 출력이 모였다가 한꺼번에 써져서 로그가 비어 보인다). 우리 Jetson에는 tmux가 없다.
   - 가장 좋은 에폭은 평가 세트 IoU로 고른다 (1차 데이터에 따로 뗄 검증 세트가 없다). 그래서 평가 점수가 실제보다 좋게 나올 수 있다.
   - 비교 기준 HSV는 `--config`의 값이다. 학습 폴더의 `*_image.png` 몇 장을 **다른 폴더에 복사해서** `check_mask`로 맞춘다
     (`check_mask`가 사진 옆에 `*_mask.png`를 써서, 학습 폴더에서 돌리면 짝이 깨진다). 평가 폴더 이미지는 쓰지 않는다.
