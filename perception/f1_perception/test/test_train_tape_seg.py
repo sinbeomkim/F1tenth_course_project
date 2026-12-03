@@ -128,3 +128,64 @@ def test_dataset_iou_empty_frames():
     one = np.array([True, False])
     assert t.dataset_iou([empty, one], [empty, one]) == 1.0
     assert t.dataset_iou([empty, empty], [empty, empty]) == 1.0
+
+
+# ---------------------------------------------------------------- 모델 (torch가 있는 곳에서만)
+
+def need_torch():
+    pytest.importorskip('torchvision')
+    pytest.importorskip('onnxruntime')
+    return pytest.importorskip('torch')
+
+
+def test_build_model_output_shape():
+    torch = need_torch()
+    model = t.build_model(False).eval()
+    with torch.no_grad():
+        out = model(torch.zeros(1, 3, 228, 480))['out']
+    assert tuple(out.shape) == (1, 1, 228, 480)
+
+
+def test_build_model_download_failure_message(monkeypatch):
+    need_torch()
+    import torchvision.models.segmentation as seg
+
+    def offline(**kwargs):
+        raise OSError('no network')
+
+    monkeypatch.setattr(seg, 'lraspp_mobilenet_v3_large', offline)
+    with pytest.raises(SystemExit) as err:
+        t.build_model(True)
+    assert 'checkpoints' in str(err.value)
+    assert '--no-pretrained' in str(err.value)
+
+
+def test_loss_lower_when_correct():
+    torch = need_torch()
+    target = torch.zeros(1, 1, 8, 20)
+    target[..., 5:15] = 1
+    good = torch.where(target > 0, 8.0, -8.0)
+    loss_good, loss_bad = t.loss_fn(good, target), t.loss_fn(-good, target)
+    assert torch.isfinite(loss_good) and torch.isfinite(loss_bad)
+    assert loss_good < loss_bad
+
+
+def test_predict_returns_bool_masks():
+    need_torch()
+    model = t.build_model(False)
+    out = t.predict(model, [scene()[0], scene(x=100)[0]], 'cpu')
+    assert len(out) == 2
+    assert all(m.dtype == bool and m.shape == (228, 480) for m in out)
+
+
+def test_export_onnx_roundtrip(tmp_path):
+    need_torch()
+    pytest.importorskip('onnx')     # torch.onnx.export가 쓴다 (Jetson에는 따로 깐다)
+    import onnxruntime as ort
+    model = t.build_model(False).eval()
+    path = str(tmp_path / 'm.onnx')
+    diff = t.export_onnx(model, path, 228, 480)
+    assert diff < 1e-3
+    session = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    assert [i.name for i in session.get_inputs()] == ['image']
+    assert [o.name for o in session.get_outputs()] == ['logits']

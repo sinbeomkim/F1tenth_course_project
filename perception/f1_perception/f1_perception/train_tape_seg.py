@@ -100,3 +100,74 @@ def dataset_iou(preds: list, labels: list) -> float:
     inter = sum(int(np.count_nonzero(p & l)) for p, l in zip(preds, labels))
     union = sum(int(np.count_nonzero(p | l)) for p, l in zip(preds, labels))
     return 1.0 if union == 0 else inter / union
+
+
+# =====================================================================
+# 모델 (torch는 여기서만)
+# =====================================================================
+
+THRESHOLD = 0.5     # sigmoid가 이보다 크면 테이프
+
+
+def build_model(pretrained: bool):
+    """LR-ASPP MobileNetV3-Large, 출력 1채널(테이프 logit). pretrained면 ImageNet backbone 가중치를 쓴다."""
+    from torchvision.models import MobileNet_V3_Large_Weights
+    from torchvision.models.segmentation import lraspp_mobilenet_v3_large
+    backbone = MobileNet_V3_Large_Weights.IMAGENET1K_V1 if pretrained else None
+    try:
+        return lraspp_mobilenet_v3_large(weights=None, weights_backbone=backbone, num_classes=1)
+    except OSError as err:      # 내려받기 실패 (URLError도 OSError다)
+        raise SystemExit(f'사전학습 가중치를 못 받았다 ({err}). 인터넷이 되는 곳에서 받은 mobilenet_v3_large-*.pth를 '
+                         '~/.cache/torch/hub/checkpoints/에 두거나, --no-pretrained로 처음부터 학습한다') from err
+
+
+def loss_fn(logits, target):
+    """BCE + (1 − soft Dice). 테이프가 화면의 작은 부분이라 BCE만 쓰면 '전부 바닥'으로 쏠린다."""
+    import torch
+    import torch.nn.functional as F
+    p = torch.sigmoid(logits)
+    dice = (2 * (p * target).sum() + 1) / (p.sum() + target.sum() + 1)
+    return F.binary_cross_entropy_with_logits(logits, target) + 1 - dice
+
+
+def predict(model, images: list, device: str) -> list:
+    """BGR 영상들 → 장마다 bool 마스크."""
+    import torch
+    model.eval()
+    out = []
+    with torch.no_grad():
+        for image in images:
+            x = torch.from_numpy(preprocess(image))[None].to(device)
+            out.append((torch.sigmoid(model(x)['out'])[0, 0] > THRESHOLD).cpu().numpy())
+    return out
+
+
+def export_onnx(model, path: str, height: int, width: int) -> float:
+    """
+    입력 'image' 1×3×H×W → 출력 'logits' 1×1×H×W ONNX로 내보내고, onnxruntime(CPU)과 torch의 최대 차이를 돌려준다.
+    dynamo=False(옛 내보내기): onnxscript가 필요 없다. 다만 onnx 패키지는 옛 내보내기도 쓴다.
+    """
+    import copy
+
+    import onnxruntime as ort
+    import torch
+
+    class Logits(torch.nn.Module):          # 모델은 dict를 내므로 logit 텐서만 내게 감싼다
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, x):
+            return self.inner(x)['out']
+
+    wrapper = Logits(copy.deepcopy(model).cpu()).eval()    # 부르는 쪽 모델의 장치는 그대로 둔다
+    x = torch.randn(1, 3, height, width)
+    torch.onnx.export(wrapper, (x,), path, input_names=['image'], output_names=['logits'],
+                      opset_version=17, dynamo=False)
+    with torch.no_grad():
+        expected = wrapper(x).numpy()
+    session = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    diff = float(np.abs(session.run(['logits'], {'image': x.numpy()})[0] - expected).max())
+    if diff > 1e-3:
+        raise RuntimeError(f'ONNX 출력이 torch와 {diff:.2e} 다르다 (허용 1e-3): {path}')
+    return diff
