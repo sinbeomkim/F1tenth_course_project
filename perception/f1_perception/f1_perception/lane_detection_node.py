@@ -28,6 +28,8 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
+from f1_perception.tape_model import TapeModel
+
 STRAIGHT = np.poly1d([0.0])
 
 
@@ -106,9 +108,9 @@ def fit_center(lines: list, previous: np.poly1d, lane_width_m: float, view_range
     return sum(candidates[1:], candidates[0]) / len(candidates)
 
 
-def detect_center(bgr, homography, previous, p) -> np.poly1d:
+def detect_center(bgr, homography, previous, p, model=None) -> np.poly1d:
     """영상 한 장 → 중앙선 (못 찾으면 None). p는 노드 파라미터 dict."""
-    mask = yellow_mask(bgr, p['hsv_low'], p['hsv_high'])
+    mask = model.mask(bgr) if model else yellow_mask(bgr, p['hsv_low'], p['hsv_high'])
     lines = ground_lines(mask, homography, p['mask_stride_px'], p['min_blob_area_px'])
     return fit_center(lines, previous, p['lane_width_m'], (p['view_min_m'], p['view_max_m']),
                       p['min_lane_points'])
@@ -121,6 +123,7 @@ def detect_center(bgr, homography, previous, p) -> np.poly1d:
 PARAMS = {
     'hsv_low': [18, 50, 120],      # 수업(IRCV 3주차) 실제 테이프 값
     'hsv_high': [36, 255, 255],
+    'model_path': '',
     'calib_pixels': [0.0] * 8,
     'calib_ground': [0.0] * 8,
     'lane_width_m': 0.80,
@@ -143,6 +146,7 @@ class LaneDetectionNode(Node):
             self.get_logger().fatal('calib_pixels/calib_ground가 비어 있다. 카메라 바닥 보정 필요 (docs/calibration.md 2장)')
             raise SystemExit(1)
         self.homography = ground_homography(self.p['calib_pixels'], self.p['calib_ground'])
+        self.model = TapeModel(self.p['model_path']) if self.p['model_path'] else None
         self.bridge = CvBridge()
         self.center = STRAIGHT          # 직전 중앙선 (좌/우 선을 나누는 기준)
         self.last_found_s = None
@@ -154,7 +158,7 @@ class LaneDetectionNode(Node):
         now_s = self.get_clock().now().nanoseconds * 1e-9
         if self.last_found_s is None or now_s - self.last_found_s > self.p['lost_reset_s']:
             self.center = STRAIGHT      # 오래 놓쳤으면 정면 기준으로 다시 나눈다
-        center = detect_center(self.bridge.imgmsg_to_cv2(msg, 'bgr8'), self.homography, self.center, self.p)
+        center = detect_center(self.bridge.imgmsg_to_cv2(msg, 'bgr8'), self.homography, self.center, self.p, self.model)
         if center is None:
             return
         self.center, self.last_found_s = center, now_s
