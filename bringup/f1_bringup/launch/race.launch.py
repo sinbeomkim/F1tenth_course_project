@@ -14,6 +14,7 @@
     gap_max_speed gap follow 직선 최고 속도 [m/s]. 조향을 많이 할수록 gap_min_speed까지 줄인다. gap_speed가 있으면 무시
     gap_min_speed gap follow 최저 속도 [m/s] (실차 기본 0.7, 시뮬 기본 1.7). gap_speed가 있으면 무시
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
+    lane_straight_speed  카메라 구간에서 보이는 중앙선이 길고 곧을 때 속도 [m/s]. 비우면 끔 (커브와 같은 속도, 실차 1.0)
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
     sim_floor     mode:=sim camera:=true일 때 필수. 시뮬 맵과 같은 트랙의 *_floor.yaml (resources/maps/sim).
                   가상 카메라(f1_perception sim_camera_node)가 영상을 만들고, lane_detection의 바닥 보정과
@@ -52,7 +53,7 @@ def gap_speed_params(arg):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction')}
+           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction', 'lane_straight_speed')}
     if arg['mode'] not in ODOM:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -89,6 +90,8 @@ def launch_setup(context):
             lane_params['lookahead_m'] = 0.9
         if arg['mode'] == 'car':
             lane_params['speed_mps'] = 1.0
+        if arg['lane_straight_speed']:
+            lane_params['straight_speed_mps'] = float(arg['lane_straight_speed'])
         nodes += [
             Node(package='f1_perception', executable='lane_detection_node', name='lane_detection', output='screen',
                  parameters=detection,
@@ -112,5 +115,6 @@ def generate_launch_description():
         DeclareLaunchArgument('gap_speed', default_value=''),
         DeclareLaunchArgument('gap_max_speed', default_value=''),
         DeclareLaunchArgument('gap_min_speed', default_value=''),
+        DeclareLaunchArgument('lane_straight_speed', default_value=''),
         OpaqueFunction(function=launch_setup),
     ])

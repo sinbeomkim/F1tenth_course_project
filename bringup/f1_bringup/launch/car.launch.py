@@ -4,6 +4,7 @@
     ros2 launch f1_bringup car.launch.py record:=lap1           # 같이 녹화 (~/bags/lane_<날짜시간>_lap1, 60초마다 나눔)
     ros2 launch f1_bringup car.launch.py gap_speed:=2.0         # gap follow 속도 2.0 고정
     ros2 launch f1_bringup car.launch.py gap_max_speed:=3.0     # 직선 최고 속도만 바꾸기
+    ros2 launch f1_bringup car.launch.py lane_straight_speed:=1.4   # 카메라 구간 직선에서만 1.4 (커브·출구는 1.0)
     ros2 launch f1_bringup car.launch.py camera:=false          # 카메라 없이 gap follow만
     ros2 launch f1_bringup car.launch.py camera_model:=hsv      # 테이프 찾기를 HSV 색 규칙으로 (기본 auto = 실차는 학습 모델 tape_mlp.npz)
     ros2 launch f1_bringup car.launch.py camera_driver:=false   # 카메라 드라이버를 따로 띄워 둔 경우
@@ -43,7 +44,7 @@ def launch(path, **args):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('gap_speed', 'gap_max_speed', 'gap_min_speed', 'camera', 'camera_model', 'camera_driver', 'record', 'joy_config', 'direction')}
+           for name in ('gap_speed', 'gap_max_speed', 'gap_min_speed', 'camera', 'camera_model', 'camera_driver', 'record', 'joy_config', 'direction', 'lane_straight_speed')}
     vesc = share('f1_bringup', 'config', 'vesc.yaml')
     # joy_config는 bringup도 쓰는 이름이라 비워 두면 그 빈 값이 bringup에 넘어가 조이스틱이 설정 없이 뜬다
     # (RB 잠금이 안 풀려 차가 안 간다, 2026-11-29). 비었으면 bringup 기본 파일을 직접 준다.
@@ -57,7 +58,8 @@ def launch_setup(context):
         Node(package='f1_localization', executable='vesc_odom_node', parameters=[vesc], output='screen'),
         # 주행: gap follow + 판단 (+ 카메라 인지·차선 추종)
         launch(share('f1_bringup', 'launch', 'race.launch.py'),
-               mode='car', camera=arg['camera'], camera_model=arg['camera_model'], direction=arg['direction'], gap_speed=arg['gap_speed'], gap_max_speed=arg['gap_max_speed'], gap_min_speed=arg['gap_min_speed']),
+               mode='car', camera=arg['camera'], camera_model=arg['camera_model'], direction=arg['direction'], gap_speed=arg['gap_speed'], gap_max_speed=arg['gap_max_speed'], gap_min_speed=arg['gap_min_speed'],
+               lane_straight_speed=arg['lane_straight_speed']),
     ]
     if arg['camera'] == 'true' and arg['camera_driver'] == 'true':
         actions.append(launch(share('spinnaker_camera_driver', 'launch', 'driver_node.launch.py'),
@@ -78,6 +80,8 @@ def generate_launch_description():
         DeclareLaunchArgument('gap_speed', default_value='', description='gap follow 고정 속도 [m/s] (주면 gap_max_speed 무시)'),
         DeclareLaunchArgument('gap_max_speed', default_value='', description='gap follow 직선 최고 속도 [m/s], 실차 기본 1.5, 조향할수록 gap_min_speed까지 감속'),
         DeclareLaunchArgument('gap_min_speed', default_value='', description='gap follow 최저 속도 [m/s] (실차 기본 0.7)'),
+        DeclareLaunchArgument('lane_straight_speed', default_value='',
+                              description='카메라 구간 직선 속도 [m/s]. 비우면 끔 (커브와 같은 1.0)'),
         DeclareLaunchArgument('camera', default_value='true', description='true | false'),
         DeclareLaunchArgument('camera_model', default_value='auto', choices=['auto', 'hsv', 'mlp'],
                               description='테이프 찾기: auto(실차 = mlp) | hsv | mlp'),

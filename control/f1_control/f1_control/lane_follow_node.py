@@ -13,7 +13,10 @@
 옮기지 않으면 늘 한 박자 늦게 꺾어 약 2초 주기로 출렁인다. odom이 없거나 찍은 시각이 odom 기록 밖이면
 옮기지 않고 그대로 쓴다.
 
-중앙선이 straight_after_s보다 오래 안 오면 핸들을 편다(조향 0, 속도 그대로). 테이프가 끝나는 카메라 구간
+속도 (lane_speed): 보이는 중앙선이 길고 곧으면 straight_speed_mps, 휘었거나 짧으면 speed_mps.
+straight_speed_mps가 speed_mps 이하면(기본 0) 늘 speed_mps다. 실차는 launch 인자 lane_straight_speed로 켠다.
+
+중앙선이 straight_after_s보다 오래 안 오면 핸들을 편다(조향 0, 속도 speed_mps). 테이프가 끝나는 카메라 구간
 출구에서 마지막 중앙선(곡선 끝을 늘려 맞춘 모양)을 계속 따라가면 핸들을 크게 꺾기 때문이다. 시뮬 기록에서
 중앙선이 0.12 s 넘게 끊긴 곳은 모두 구간 끝 0.6 m 안이었다 (2026-11-22).
 """
@@ -35,6 +38,7 @@ PARAMS = {
     'cog_x_m': 0.17145,         # vehicle.yaml. odom_point가 cog일 때 뒤축까지 거리
     'lookahead_m': 0.90,
     'speed_mps': 1.7,
+    'straight_speed_mps': 0.0,  # 보이는 중앙선이 길고 곧을 때 속도. speed_mps 이하면 끈다 (늘 speed_mps)
     'lost_timeout_s': 0.5,
     'straight_after_s': 0.2,
     'compensate_latency': True,
@@ -47,6 +51,26 @@ PARAMS = {
 def lane_command(points: np.ndarray, lookahead_m: float, wheelbase_m: float) -> float:
     """중앙선 점들(뒤축 기준) → 조향각 [rad]."""
     return steering(*point_at_distance(points, lookahead_m), wheelbase_m)
+
+
+# 직선/커브 판단 (2026-12-03 lap2 bag): 직선에서 중앙선이 돌아간 각도 0.10~0.33 rad, 보이는 길이 1.1~1.4 m.
+# 커브와 출구는 0.46 rad 이상. 파이프 통로 입구에서는 중앙선이 0.3 m 안팎으로 짧아져 각도가 0으로 나온다.
+STRAIGHT_TURN_RAD, CURVE_TURN_RAD, STRAIGHT_MIN_LENGTH_M = 0.30, 0.45, 0.8
+
+
+def lane_speed(points: np.ndarray, curve_mps: float, straight_mps: float) -> float:
+    """
+    중앙선 점들(차에 가까운 것부터) → 속도. 첫 점에서 0.3 m 이상 떨어진 점들 쪽 방향이 정면에서 가장 많이 돌아간
+    각도가 STRAIGHT_TURN_RAD 이하면 straight_mps, CURVE_TURN_RAD 이상이면 curve_mps, 그 사이는 선형.
+    보이는 중앙선이 STRAIGHT_MIN_LENGTH_M보다 짧으면 휘었는지 알 수 없어 curve_mps.
+    """
+    reach = points - points[0]
+    far = np.hypot(reach[:, 0], reach[:, 1]) >= 0.3
+    if straight_mps <= curve_mps or np.hypot(*reach[-1]) < STRAIGHT_MIN_LENGTH_M or not far.any():
+        return curve_mps
+    turn = np.max(np.abs(np.arctan2(reach[far, 1], reach[far, 0])))
+    ratio = np.clip((turn - STRAIGHT_TURN_RAD) / (CURVE_TURN_RAD - STRAIGHT_TURN_RAD), 0.0, 1.0)
+    return float(straight_mps - (straight_mps - curve_mps) * ratio)
 
 
 def lane_steering(points, age_s, lookahead_m, wheelbase_m, straight_after_s) -> float:
@@ -139,7 +163,9 @@ class LaneFollowNode(Node):
         out.header.frame_id = 'base_link'
         out.drive.steering_angle = lane_steering(points, age_s, self.p['lookahead_m'], self.p['wheelbase_m'],
                                                  self.p['straight_after_s'])
-        out.drive.speed = self.p['speed_mps']
+        # 오래된 중앙선(핸들을 펴는 중)으로는 직선인지 모른다: 커브 속도
+        out.drive.speed = (lane_speed(points, self.p['speed_mps'], self.p['straight_speed_mps'])
+                           if age_s <= self.p['straight_after_s'] else self.p['speed_mps'])
         self.pub_drive.publish(out)
 
     def now_s(self):
