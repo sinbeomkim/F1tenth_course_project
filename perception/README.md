@@ -28,14 +28,21 @@ ros2 topic hz /flir_camera/image_raw        # 영상이 나오는지
   extrinsic은 `bringup/f1_bringup/config/vehicle.yaml`에서 받는다.
 - 혼자 띄우기: `ros2 run f1_perception lane_detection_node --ros-args --params-file <설정 yaml>`
 - 노란색 범위 확인: `ros2 run f1_perception check_mask 사진.jpg --config <설정 yaml>` → `사진_mask.png`
-- 테이프 모델 학습 (Jetson, 주행 노드는 끈다):
-  `ros2 run f1_perception train_tape_seg --train <학습 폴더> --val <평가 폴더> --config <설정 yaml>`
+- 테이프 모델 학습 (Jetson, 주행 노드는 끈다). torch가 있는 Python으로 이 폴더(`perception/f1_perception`)에서 돌린다.
+  colcon 빌드는 필요 없다. ROS는 source한다 (HSV 비교가 `lane_detection_node`를 import한다).
+  ```bash
+  source /opt/ros/humble/setup.bash && cd <저장소>/perception/f1_perception
+  <torch Python> -m f1_perception.train_tape_seg --train <학습 폴더> --val <평가 폴더> --config config/lane_detection.yaml
+  ```
+  - 우리 Jetson의 `<torch Python>`은 `~/.venvs/tape-seg-course/bin/python`이다 (torch 2.8, torchvision 0.23, onnx 1.16).
+    시스템 `python3`에는 torch가 없다. `torch`, `torchvision`, `onnx`, `onnxruntime` 중 없는 것이 있으면 학습 전에 멈춘다.
   - 폴더에는 `<이름>_image.png` + `<이름>_mask.png`(흰색 = 테이프) 짝, 모두 같은 크기. 결과는 `~/models/tape_seg_<MMDD>/`
     (`best.pt`, `tape_seg.onnx`, `tape_seg.json`, `preview/` = 원본 | 정답 | 모델 | HSV). **git에 넣지 않는다.**
-  - 처음 한 번 `onnx` 패키지가 필요하다 (ONNX 내보내기가 쓴다): `pip3 install --dry-run onnx`로 torch·numpy가 안 바뀌는지
-    본 뒤 `pip3 install onnx`. 없으면 학습 전에 멈춘다.
+    같은 날 다시 돌리면 덮어쓰므로 남길 결과는 `--out`으로 다른 폴더를 준다.
+  - 오래 걸리므로 SSH가 끊겨도 계속 돌게 `tmux` 안에서, 또는 `nohup … > train.log 2>&1 &`로 돌린다.
   - 가장 좋은 에폭은 평가 세트 IoU로 고른다 (1차 데이터에 따로 뗄 검증 세트가 없다). 그래서 평가 점수가 실제보다 좋게 나올 수 있다.
-  - 비교 기준 HSV는 `--config`의 값이다. 먼저 학습 폴더 이미지로 `check_mask`를 돌려 맞춘다 (평가 폴더 이미지는 쓰지 않는다).
+  - 비교 기준 HSV는 `--config`의 값이다. 학습 폴더의 `*_image.png` 몇 장을 **다른 폴더에 복사해서** `check_mask`로 맞춘다
+    (`check_mask`가 사진 옆에 `*_mask.png`를 써서, 학습 폴더에서 돌리면 짝이 깨진다). 평가 폴더 이미지는 쓰지 않는다.
   - 설계: Claude Doc "테이프 분할 모델 설계".
 - 테스트: `colcon test --packages-select f1_perception` (가짜 카메라 화면으로 직선, 커브, 한쪽 선만 보일 때를 확인)
 - YOLO 등으로 바꿀 때는 `yellow_mask` 함수만 바꾼다. 뒤 단계는 마스크(0/255 이미지)만 받는다.

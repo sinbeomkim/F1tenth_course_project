@@ -71,6 +71,8 @@ def load_set(folder: str) -> tuple:
                              f'첫 장 {images[0].shape[1]}x{images[0].shape[0]}와 다르다')
         images.append(image)
         masks.append(mask)
+    if not any(m.any() for m in masks):     # 0/1 저장, 자홍색 칠하기 → 전부 바닥으로 읽혀 '없음'을 배운다
+        raise ValueError(f'{folder}: 마스크에 테이프(흰색, 127 초과)가 한 장도 없다. 테이프를 흰색 255로 칠했는지 본다')
     return images, masks, [i for i, _ in pairs]
 
 
@@ -238,9 +240,17 @@ def main(argv=None) -> int:
         except ImportError:
             missing.append(name)
     if missing:
-        raise SystemExit(f'없는 패키지: {", ".join(missing)}. torch·torchvision·onnxruntime은 '
-                         'install_scripts/jetson_setup.sh, onnx는 pip3 install onnx '
-                         '(먼저 --dry-run으로 torch·numpy 판이 안 바뀌는지 본다)')
+        raise SystemExit(f'없는 패키지: {", ".join(missing)}. torch가 있는 Python으로 돌리는지 본다 '
+                         '(우리 Jetson: ~/.venvs/tape-seg-course/bin/python, perception/README). '
+                         '그 Python에 없으면 그 Python의 pip로 깐다')
+    # HSV 비교 설정도 학습 전에 읽는다: 경로 오타나 ROS 미설정으로 학습을 다 돈 뒤 죽지 않게
+    config = {}
+    if args.config:
+        import yaml
+        with open(args.config) as f:
+            config = yaml.safe_load(f)['/**']['ros__parameters']
+    from f1_perception.lane_detection_node import PARAMS     # rclpy·cv_bridge가 필요하다 (ROS를 source)
+    low, high = config.get('hsv_low', PARAMS['hsv_low']), config.get('hsv_high', PARAMS['hsv_high'])
     import torch
 
     rng = np.random.default_rng(args.seed)
@@ -286,13 +296,6 @@ def main(argv=None) -> int:
     model.load_state_dict(torch.load(best_path, map_location=device))
     export_onnx(model, os.path.join(args.out, 'tape_seg.onnx'), height, width)
 
-    from f1_perception.lane_detection_node import PARAMS
-    low, high = PARAMS['hsv_low'], PARAMS['hsv_high']
-    if args.config:
-        import yaml
-        with open(args.config) as f:
-            p = yaml.safe_load(f)['/**']['ros__parameters']
-        low, high = p.get('hsv_low', low), p.get('hsv_high', high)
     preds, hsv = predict(model, val_x, device), hsv_masks(val_x, low, high)
     iou_model, iou_hsv = dataset_iou(preds, val_y), dataset_iou(hsv, val_y)
 

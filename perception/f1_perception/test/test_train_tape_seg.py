@@ -211,6 +211,28 @@ def test_main_fails_fast_without_onnx(tmp_path, monkeypatch):
     assert not out.exists()                             # 학습 전에 멈췄다
 
 
+def test_main_bad_config_fails_before_training(tmp_path):
+    need_torch()
+    pytest.importorskip('onnx')
+    data = tmp_path / 'data'
+    data.mkdir()
+    write_pair(data, 'a', *scene())
+    out = tmp_path / 'out'
+    with pytest.raises(FileNotFoundError):
+        t.main(['--train', str(data), '--val', str(data), '--out', str(out), '--epochs', '1',
+                '--no-pretrained', '--config', str(tmp_path / 'typo.yaml')])
+    assert not out.exists()         # 200 에폭을 버리기 전에 멈췄다
+
+
+def test_load_set_rejects_masks_without_tape(tmp_path):
+    # 0/1로 저장했거나 자홍색으로 칠한 마스크는 전부 바닥으로 읽힌다 → '아무것도 없음'을 배워 HSV를 거짓으로 이긴다
+    image, mask = scene()
+    write_pair(tmp_path, 'a', image, (mask > 0).astype(np.uint8))   # 0/1
+    with pytest.raises(ValueError) as err:
+        t.load_set(str(tmp_path))
+    assert '흰색' in str(err.value)
+
+
 def test_main_smoke(tmp_path):
     need_torch()
     pytest.importorskip('onnx')
