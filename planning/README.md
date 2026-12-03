@@ -10,5 +10,5 @@
 **출력** `/drive` (최종 명령), `/planning/drive_mode` (gap / lane / stop)
 
 - 규칙은 README 3장과 `f1_planning/drive_selector_node.py` 맨 위 설명.
-- 설정: `f1_planning/config/drive_selector.yaml`. 시연장에서 확인할 값: `wall_far_m`(통로 폭의 절반 + 0.5), `lane_ahead_speed_mps`(카메라 구간 앞 속도 상한, 지금 3.0).
+- `f1_planning/config/drive_selector.yaml`에서 카메라 진입 시 한쪽 벽을 보는 거리(`wall_entry_far_m`, 0.90 m)와 양쪽 파이프 벽을 보는 거리(`wall_far_m`, 1.30 m)를 조정한다. 카메라 구간 앞 속도 상한(`lane_ahead_speed_mps`)은 3.0 m/s다.
 - 테스트: `colcon test --packages-select f1_planning`

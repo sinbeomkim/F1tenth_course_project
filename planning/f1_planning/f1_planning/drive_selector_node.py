@@ -13,8 +13,9 @@
     라이다 구간  : gap follow → 없으면 정지
     카메라 구간  : 차선 추종 → 없으면 정지. 벽이 없는 곳에서 gap follow는 넓은 빈 공간으로
                    차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
-    카메라 구간 판단 (section_step): 양옆 다 비고 + 차선이 보이면 들어가고, 양옆 다 벽이면
-                   나온다. 한쪽만 보이면 그대로. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
+    카메라 구간 진입은 차선이 보이고 양옆 wall_entry_far_m 안이 비어야 한다. 양쪽 모두
+    wall_far_m 안에서 벽이 잡히면 파이프 통로로 판단해 라이다 구간을 유지하거나 복귀한다.
+    전환 조건이 switch_hold_s 동안 이어져야 구간을 바꾼다.
     속도 상한 (speed_limit): 라이다 구간에서 노란 테이프(차선)가 보이면 = 카메라 구간 바로 앞이면
                    속도를 lane_ahead_speed_mps 이하로 자른다. 빠르게 들어가면 구간 판단이 바뀌기 전까지
                    gap follow가 벽 없는 곳에서 차를 차선 밖으로 돌린다. 카메라 구간 안에서는 자르지 않는다.
@@ -39,17 +40,27 @@ SOURCES = ('gap', 'lane')
 # 계산 (ROS 없음, test/test_drive_selector.py가 직접 부른다)
 # =====================================================================
 
-def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min_points=3) -> tuple:
+def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min_points=3,
+                 *, entry_far_m=None) -> tuple:
     """
     LiDAR 옆쪽 띠 안에 벽 점이 있는지 (왼쪽, 오른쪽).
-    띠 = 앞뒤 |x| < along_m, 옆 near_m < |y| < far_m. near_m보다 안쪽은 자기 차체 반사일 수 있어 뺀다.
+    앞뒤 |x| < along_m, 옆 near_m < |y| < far_m인 점을 센다. 진입 검사에서는 한쪽 벽에
+    entry_far_m를 쓴다. 양쪽 벽이 복귀 범위 안에 있으면 통로 판정을 우선해 모드 반복 전환을 막는다.
     """
     r = np.nan_to_num(np.asarray(ranges, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
     a = angle_min + angle_increment * np.arange(len(r))
     x, y = r * np.cos(a), r * np.sin(a)
-    band = (np.abs(x) < along_m) & (np.abs(y) > near_m) & (np.abs(y) < far_m)
-    return (bool(np.count_nonzero(band & (y > 0)) >= min_points),
-            bool(np.count_nonzero(band & (y < 0)) >= min_points))
+    side_y = y[(np.abs(x) < along_m) & (np.abs(y) > near_m)]
+    left, right = side_y[side_y > 0], -side_y[side_y < 0]
+
+    def within(distance):
+        return (bool(np.count_nonzero(left < distance) >= min_points),
+                bool(np.count_nonzero(right < distance) >= min_points))
+
+    walls = within(far_m)
+    if entry_far_m is None or entry_far_m == far_m or all(walls):
+        return walls
+    return within(entry_far_m)
 
 
 def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s) -> tuple:
@@ -104,6 +115,8 @@ class DriveSelectorNode(Node):
     def __init__(self):
         super().__init__('drive_selector')
         self.p = declare_params(self, PARAMS)
+        # 기존 YAML은 진입과 복귀 모두 그 파일의 wall_far_m를 쓴다.
+        self.p.update(declare_params(self, {'wall_entry_far_m': self.p['wall_far_m']}))
 
         self.cmd = {s: None for s in SOURCES}       # 출처별 (마지막 명령, 받은 시각)
         self.lane = None                             # (중앙선 Path, 받은 시각)
@@ -131,7 +144,8 @@ class DriveSelectorNode(Node):
         if self.scan is not None:
             s = self.scan
             left, right = walls_beside(s.ranges, s.angle_min, s.angle_increment, p['wall_near_m'],
-                                       p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])
+                                       p['wall_far_m'], p['wall_along_m'], p['wall_min_points'],
+                                       entry_far_m=None if self.camera_section else p['wall_entry_far_m'])
             was = self.camera_section
             self.camera_section, self.since_s = section_step(
                 self.camera_section, self.since_s, left, right, lane_seen, now_s, p['switch_hold_s'])

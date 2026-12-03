@@ -8,13 +8,14 @@ from f1_planning.drive_selector_node import section_step, select, speed_limit, w
 ANGLES = np.linspace(-2.618, 2.618, 1665)   # 300도 LiDAR
 
 
-def scan(wall_y):
+def scan(wall_y, far_m=1.0, *, entry_far_m=None):
     r = np.full(ANGLES.shape, np.inf)
     s = np.sin(ANGLES)
     for y in wall_y:
         hit = np.sign(s) == np.sign(y)
         r[hit] = np.minimum(r[hit], abs(y) / np.abs(s[hit]))
-    return walls_beside(r, ANGLES[0], ANGLES[1] - ANGLES[0], 0.20, 1.00, 0.50)
+    return walls_beside(r, ANGLES[0], ANGLES[1] - ANGLES[0], 0.20, far_m, 0.50,
+                        entry_far_m=entry_far_m)
 
 
 def test_walls_beside():
@@ -37,6 +38,30 @@ def test_section_switching():
     assert run_section(False, 0.3, False, False, True)
     assert run_section(True, 1.0, True, False, False), '한쪽 벽만으로는 안 나온다'
     assert not run_section(True, 0.3, True, True, False)
+
+
+@pytest.mark.parametrize('initial, walls, expected', [
+    (False, [1.10], True),           # 한쪽만 0.90~1.30 m에 있으면 카메라 진입
+    (False, [-1.10], True),
+    (False, [0.80], False),          # 진입 거리 안에 있는 물체
+    (True, [0.50, -1.10], False),    # 통로 한쪽에 치우쳐도 라이다 복귀
+    (True, [0.50, -1.40], True),     # 복귀 범위 밖에 있는 반대쪽 벽
+    (False, [1.10, -1.20], False),   # 양옆이 두 기준 사이에 있으면 통로 판정 유지
+    (True, [1.10, -1.20], False),
+])
+def test_separate_entry_and_return_ranges(initial, walls, expected):
+    entry_walls = scan(walls, 1.30, entry_far_m=0.90)
+    return_walls = scan(walls, 1.30)
+    camera, since = initial, None
+    changes = []
+    for k in range(51):
+        left, right = return_walls if camera else entry_walls
+        next_camera, since = section_step(camera, since, left, right, True, k * 0.02, 0.2)
+        if next_camera != camera:
+            changes.append(next_camera)
+        camera = next_camera
+    assert camera is expected
+    assert changes == ([expected] if initial != expected else [])
 
 
 def test_lidar_section_uses_gap():

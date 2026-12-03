@@ -486,6 +486,7 @@ ros2 run f1_perception check_mask 사진1.jpg 사진2.jpg --config perception/f1
 | 값 | 넣을 곳 | 지금 (가정값) |
 | --- | --- | --- |
 | 노란 테이프 사이 간격 (두 테이프 중심 사이) | `lane_detection.yaml` `lane_width_m` | 0.80 (수업 트랙 실측) |
-| 파이프 통로 폭의 절반 + 0.5 (차가 치우쳐도 양옆 벽을 보게) | `drive_selector.yaml` `wall_far_m` | 1.30 (통로 1.6 m 가정) |
+| 카메라 구간 진입 시 한쪽 벽을 보는 거리 | `drive_selector.yaml` `wall_entry_far_m` | 0.90 (실차 시험값) |
+| 양쪽 파이프 벽을 보는 거리. 통로 폭의 절반 + 0.5 (차가 치우쳐도 양옆 벽을 보게) | `drive_selector.yaml` `wall_far_m` | 1.30 (통로 1.6 m 가정) |
 | 차폭 | `vehicle.yaml` `car_width_m` | 0.31 |
 | 뒤축 → LiDAR | `vehicle.yaml` `lidar_x_m`, f1tenth_stack bringup의 base_link→laser TF | 0.275 (TF 0.27) |
