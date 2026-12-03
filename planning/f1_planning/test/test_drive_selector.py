@@ -39,6 +39,11 @@ def test_section_switching():
     assert not run_section(True, 0.3, True, True, False)
 
 
+def test_enter_on_tape_alone_and_stay_between_walls():
+    assert run_section(False, 0.3, True, True, True, open_sides=0), '벽이 있어도 테이프만 보고 들어간다'
+    assert run_section(True, 1.0, True, True, True), '테이프가 보이는 동안은 양옆이 벽이어도 안 나온다'
+
+
 def test_enter_when_one_wall_ends():
     # enter_open_sides 1: 한쪽 벽이 먼저 끝나면 그때 넘겨받는다 (gap follow가 빈 쪽으로 차를 돌리기 전에)
     assert run_section(False, 0.3, True, False, True, open_sides=1)

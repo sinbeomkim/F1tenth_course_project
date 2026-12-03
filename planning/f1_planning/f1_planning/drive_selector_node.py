@@ -13,8 +13,9 @@
     라이다 구간  : gap follow → 없으면 정지
     카메라 구간  : 차선 추종 → 없으면 정지. 벽이 없는 곳에서 gap follow는 넓은 빈 공간으로
                    차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
-    카메라 구간 판단 (section_step): 차선이 보이고 옆 벽이 enter_open_sides쪽 이상 비면 들어가고,
-                   양옆 다 벽이면 나온다. 둘 다 switch_hold_s 동안 이어져야 바꾼다.
+    카메라 구간 판단 (section_step): 테이프가 lane_enter_s 동안 계속 보이고 옆 벽이 enter_open_sides쪽
+                   이상 비면 들어간다 (0 = 벽은 안 본다). 테이프가 안 보이고 양옆 다 벽인 상태가
+                   switch_hold_s 이어지면 나온다.
                    enter_open_sides 1 = 한쪽 벽만 끝나도 넘겨받는다 (2026-12-03~). 2 = 양쪽 다 끝나야
                    (그 전 규칙). 2면 한쪽 벽이 먼저 끝나는 동안 gap follow가 빈 쪽으로 차를 돌려
                    차선 밖으로 샜다 (실차). 나오는 규칙(양쪽 다 벽)은 그대로라 들어가고 나오는 기준이 달라
@@ -63,7 +64,7 @@ def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_o
     코너를 카메라 구간으로 착각하지 않는다. enter_open_sides = 들어갈 때 비어야 하는 옆 수 (1 또는 2).
     """
     open_sides = int(not left) + int(not right)
-    want = (left and right) if camera else (lane_seen and open_sides >= enter_open_sides)
+    want = (left and right and not lane_seen) if camera else (lane_seen and open_sides >= enter_open_sides)
     if not want:
         return camera, None
     since_s = now_s if since_s is None else since_s
@@ -112,6 +113,9 @@ PARAMS = {
     'wall_along_m': 0.50,
     'wall_min_points': 3,
     'switch_hold_s': 0.2,
+    'lane_gap_s': 0.15,
+    'lane_slow_s': 0.3,
+    'lane_enter_s': 0.7,
     'rate_hz': 50.0,
 }
 
@@ -146,13 +150,16 @@ class DriveSelectorNode(Node):
         fresh = {s: self.cmd[s] is not None and now_s - self.cmd[s][1] < p['cmd_timeout_s'] for s in SOURCES}
         lane_seen = self.lane is not None and now_s - self.lane[1] < p['lane_timeout_s']
 
+        tape_now = self.lane is not None and now_s - self.lane[1] < p['lane_gap_s']    # 끊기지 않고 보이는 중
+
         if self.scan is not None:
             s = self.scan
             left, right = walls_beside(s.ranges, s.angle_min, s.angle_increment, p['wall_near_m'],
                                        p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])
             was = self.camera_section
             self.camera_section, self.since_s = section_step(
-                self.camera_section, self.since_s, left, right, lane_seen, now_s, p['switch_hold_s'],
+                self.camera_section, self.since_s, left, right, tape_now, now_s,
+                p['switch_hold_s'] if self.camera_section else p['lane_enter_s'],
                 p['enter_open_sides'])
             if self.camera_section != was:
                 self.entered_s = now_s if self.camera_section else None
@@ -166,7 +173,9 @@ class DriveSelectorNode(Node):
             self.mode = mode
 
         in_section_s = now_s - self.entered_s if self.entered_s is not None else 0.0
-        limiting = speed_cap_active(self.camera_section, lane_seen, in_section_s, p['entry_settle_s'],
+        # 라이다 구간에서 since_s는 테이프가 계속 보이기 시작한 시각이다 (enter_open_sides 0)
+        tape_held = self.since_s is not None and now_s - self.since_s >= p['lane_slow_s']
+        limiting = speed_cap_active(self.camera_section, tape_held, in_section_s, p['entry_settle_s'],
                                     p['lane_ahead_speed_mps'])
         if limiting != self.limiting:
             self.get_logger().info(f"카메라 구간 앞·진입 직후: 속도 상한 {p['lane_ahead_speed_mps']} m/s" if limiting

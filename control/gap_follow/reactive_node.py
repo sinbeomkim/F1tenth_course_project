@@ -216,7 +216,7 @@ class ReactiveFollowGap(Node):
         # --- 목표점 lookahead ----------------------------------------
         # 목표점은 항상 lookahead 거리에 있다고 본다. 속도에 비례시킨다.
         self.lookahead_time = 1.00       # [s]
-        self.min_lookahead = 1.50        # [m]
+        self.min_lookahead = 2.00        # [m] 2026-12-03: 1.5 → 2.0 (더 멀리 보기)
         self.max_lookahead = 5.00        # [m]
 
         # --- Gap 선택 ------------------------------------------------
@@ -248,7 +248,7 @@ class ReactiveFollowGap(Node):
         # 코너에서 회전 반경이 커서 바깥 벽으로 밀린다. 코너를 덜 물면
         # 조향에 배율을 곱하지 말고 이 값을 줄인다.
         self.steer_lookahead_time = 0.45  # [s]
-        self.min_steer_lookahead = 0.8    # [m]
+        self.min_steer_lookahead = 0.7    # [m] 2026-12-03: 0.8 → 0.7 (더 빨리 꺾기)
         self.max_steer_lookahead = 2.5    # [m]
         # 조향 저역통과 시상수 [s]. 5 m/s에서 좌우 진동을 막는 핵심 값.
         self.steer_tau = 0.05
