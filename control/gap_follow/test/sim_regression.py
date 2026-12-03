@@ -85,6 +85,9 @@ def install_ros_stubs():
         def __init__(self, name):
             self.published = []
 
+        def declare_parameter(self, name, default):
+            return types.SimpleNamespace(value=default)
+
         def create_subscription(self, *args, **kwargs):
             return None
 
