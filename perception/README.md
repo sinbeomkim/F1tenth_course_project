@@ -36,6 +36,11 @@ ros2 topic hz /flir_camera/image_raw        # 영상이 나오는지
   ```
   - 우리 Jetson의 `<torch Python>`은 `~/.venvs/tape-seg-course/bin/python`이다 (torch 2.8, torchvision 0.23, onnx 1.16).
     시스템 `python3`에는 torch가 없다. `torch`, `torchvision`, `onnx`, `onnxruntime` 중 없는 것이 있으면 학습 전에 멈춘다.
+  - 이 torch는 CUDA 12.6 런타임이 있어야 import된다 (없으면 `libcudart.so.12 ... not found`). 2026-12-03 Jetson에
+    `sudo apt install cuda-runtime-12-6 cuda-cupti-12-6`로 깔았다. 빠진 것 확인:
+    `ldd ~/.venvs/tape-seg-course/lib/python3.10/site-packages/torch/lib/libtorch_cuda.so | grep "not found"`
+  - 테스트: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 <torch Python> -m pytest test/test_train_tape_seg.py -q`
+    (ROS `launch_testing` 플러그인이 `~/.local`의 pytest와 안 맞아 자동 로딩을 끈다). 12-03 Jetson 20 passed.
   - 폴더에는 `<이름>_image.png` + `<이름>_mask.png`(흰색 = 테이프) 짝, 모두 같은 크기. 결과는 `~/models/tape_seg_<MMDD>/`
     (`best.pt`, `tape_seg.onnx`, `tape_seg.json`, `preview/` = 원본 | 정답 | 모델 | HSV). **git에 넣지 않는다.**
     같은 날 다시 돌리면 덮어쓰므로 남길 결과는 `--out`으로 다른 폴더를 준다.
