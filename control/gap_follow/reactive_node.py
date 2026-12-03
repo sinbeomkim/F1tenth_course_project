@@ -244,6 +244,12 @@ class ReactiveFollowGap(Node):
         self.max_lat_accel = 7.0         # 코너링 횡가속도 한계 [m/s^2]
         self.brake_margin = 0.40         # 벽 앞에 남길 거리 [m]
         self.front_probe_angle = np.deg2rad(8.0)  # 전방 거리 측정 반각
+        # 장애물 근접 뒤 감속: 차체에서 caution_clearance [m] 안으로 무언가를 바짝 지나가면 caution_time [s] 동안
+        # caution_speed [m/s] 이하로 간다. 2026-12-04 실차: 첫 장애물을 0.03~0.05 m로 지난 뒤 2.47 m/s까지 가속해
+        # 1초 뒤 두 번째 장애물을 못 피했다. 평소 파이프 통로 벽은 0.13 m 이상이라 걸리지 않는다.
+        self.caution_clearance = 0.08
+        self.caution_time = 1.5
+        self.caution_speed = 1.2
 
         # --- 조향 ----------------------------------------------------
         # Pure Pursuit에 넣는 목표점 거리의 상한 = 속도 * steer_lookahead_time.
@@ -262,6 +268,7 @@ class ReactiveFollowGap(Node):
         self.steering_cmd = 0.0          # 필터링된 조향 명령 [rad]
         self.speed_cmd = 0.0             # 직전 속도 명령 [m/s]
         self.prev_stamp = None           # 직전 콜백 시각 [s]
+        self.caution_left = 0.0          # 장애물 근접 뒤 감속이 남은 시간 [s]
 
     # =================================================================
     # 전처리
@@ -585,6 +592,14 @@ class ReactiveFollowGap(Node):
             & (np.abs(y) <= self.car_half_width + tol)
         )
         return x[~own], y[~own]
+
+    def body_clearance(self, x, y):
+        """차체 사각형에서 가장 가까운 점까지 거리 [m]. 점은 scan_points 결과 (차체 반사는 이미 빠졌다)."""
+        if x.size == 0:
+            return np.inf
+        dx = np.maximum(0.0, np.maximum(x - self.body_front, -self.body_rear - x))
+        dy = np.maximum(0.0, np.abs(y) - self.car_half_width)
+        return float(np.hypot(dx, dy).min())
 
     def arc_clearance(self, x, y, curvatures):
         """
@@ -1041,6 +1056,17 @@ class ReactiveFollowGap(Node):
                 min(path_distance, front_distance),
                 max(abs(steering_angle), abs(requested_angle))
             )
+
+        # 장애물을 바짝 지나가면 한동안 느리게 (장애물이 연달아 있을 때 다음 것을 피할 시간을 번다)
+        self.caution_left = max(0.0, self.caution_left - dt)
+        near = self.body_clearance(points_x, points_y)
+        if near < self.caution_clearance:
+            if self.caution_left == 0.0:
+                self.get_logger().info(
+                    f'장애물 근접 {near:.2f} m: {self.caution_time:.1f} s 동안 {self.caution_speed:.1f} m/s 이하')
+            self.caution_left = self.caution_time
+        if self.caution_left > 0.0:
+            target_speed = min(target_speed, max(self.caution_speed, self.min_speed))
 
         speed = self.limit_accel(target_speed, dt)
         self.publish_drive(steering_angle, speed)
