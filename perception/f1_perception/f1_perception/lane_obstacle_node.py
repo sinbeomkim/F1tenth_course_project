@@ -71,14 +71,17 @@ def in_lane(points, center, half_width, lidar_x, max_x, beyond_end=0.15) -> np.n
     return ahead & (np.abs(points[:, 1] - center_y(center, points[:, 0])) < half_width)
 
 
-def avoid_offset(d, lane_half, side=0) -> tuple:
+def avoid_offset(d, lane_half, side=0, min_gap=0.40) -> tuple:
     """
     차선 안 장애물 점의 옆 거리 d로 (중앙선을 옮길 거리, 고른 쪽 +1 왼쪽 / -1 오른쪽).
-    side가 0이 아니면 그 쪽을 유지한다. 옮긴 곳 = 그 쪽 빈 공간(장애물 끝 ~ 테이프)의 한가운데.
+    side가 0이 아니면 그 쪽을 유지한다. 다만 그 쪽 빈 폭이 min_gap(차가 지나갈 폭)보다 좁아졌고 반대쪽은 넓으면
+    바꾼다: 처음엔 장애물 일부만 보여 고른 쪽이 가까이 가 보니 막혀 있었다 (2026-12-10 202507 bag 24 s, 빈 폭 0.1 m로 붙어 지나감).
+    옮긴 곳 = 그 쪽 빈 공간(장애물 끝 ~ 테이프)의 한가운데.
     """
     lo, hi = float(np.min(d)), float(np.max(d))
-    if side == 0:
-        side = 1 if lane_half - hi >= lo + lane_half else -1
+    free = {1: lane_half - hi, -1: lo + lane_half}
+    if side == 0 or (free[side] < min_gap <= free[-side]):
+        side = 1 if free[1] >= free[-1] else -1
     return ((hi + lane_half) / 2 if side > 0 else (lo - lane_half) / 2), side
 
 
@@ -145,6 +148,7 @@ class LaneObstacleNode(Node):
         self.points, self.inside = np.zeros((0, 2)), np.zeros(0, bool)
         self.offset, self.side = 0.0, 0   # 중앙선을 옮길 거리 [m] (왼쪽 +), 고른 쪽
         self.last_seen_s = None           # 앞 구간에서 차선 안 장애물을 마지막으로 본 시각
+        self.switched = False             # 이번 장애물에서 고른 쪽을 이미 한 번 바꿨는지
         self.bridge = CvBridge()
 
         self.pub_path = self.create_publisher(Path, '/perception/lane_center_avoid', 10)
@@ -172,21 +176,24 @@ class LaneObstacleNode(Node):
         self.points = scan_points(msg.ranges, msg.angle_min, msg.angle_increment, p['lidar_x_m'])
         if self.lane is None or self.now_s() - self.lane[1] > p['lane_timeout_s']:
             self.inside = np.zeros(len(self.points), bool)
-            self.offset, self.side = 0.0, 0
+            self.offset, self.side, self.switched = 0.0, 0, False
             return
         center, now_s = self.lane[0], self.now_s()
         self.inside = in_lane(self.points, center, p['avoid_half_width_m'], p['lidar_x_m'], p['max_x_m'])
         if np.count_nonzero(self.inside) >= p['min_points']:
             d = self.points[self.inside, 1] - center_y(center, self.points[self.inside, 0])
-            offset, side = avoid_offset(d, p['lane_width_m'] / 2, self.side)
+            # 장애물 하나에 한 번만 바꾼다: 테이프 갈림길에서 중앙선이 흔들려 좌우로 두 번 뒤집혔다 (202507 bag 24~25 s 재생)
+            min_gap = 0.0 if self.switched else 2 * p['pass_half_width_m']
+            offset, side = avoid_offset(d, p['lane_width_m'] / 2, self.side, min_gap)
             if side != self.side:
+                self.switched = self.side != 0
                 self.get_logger().info(f"차선 안 장애물: {'왼쪽' if side > 0 else '오른쪽'}으로 {abs(offset):.2f} m 비켜 간다")
             self.offset, self.side, self.last_seen_s = offset, side, now_s
             lane_m = obstacle_m(self.points, self.inside, p['lidar_x_m'], p['min_points'])
         elif self.side and now_s - self.last_seen_s < p['avoid_hold_s']:
             lane_m = 0.0                  # 차 옆을 지나는 중: 비켜 간 쪽과 감속 유지
         else:
-            self.offset, self.side, lane_m = 0.0, 0, float('inf')
+            self.offset, self.side, self.switched, lane_m = 0.0, 0, False, float('inf')
         blocked = in_lane(self.points, center + [0.0, self.offset], p['pass_half_width_m'], p['lidar_x_m'], p['max_x_m'])
         self.pub_dist.publish(Float32(data=lane_m))
         self.pub_block.publish(Float32(data=obstacle_m(self.points, blocked, p['lidar_x_m'], p['min_points'])))
