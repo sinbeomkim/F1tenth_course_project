@@ -58,3 +58,18 @@ def test_much_deeper_gap_still_wins(node):
     # 붙잡은 길이 막혀 가면(다른 길보다 가산점 넘게 얕으면) 바꾼다
     node.previous_best_index = 200
     assert node.find_max_gap(free((100, 160, 3.5), (170, 240, 0.89))) == (100, 160)
+
+
+def test_reachable_much_deeper_gap_drops_hold(node):
+    # 2026-12-10 생수병 코너: 붙잡은 바깥 Gap 1.60 m(막다른 벽), 안쪽 3.07 m이고 그쪽 호가 비어 있으면 바꾼다
+    node.previous_best_index = 200
+    f = free((100, 160, 3.07), (170, 240, 1.60))
+    assert node.find_max_gap(f) == (170, 240)
+    assert node.find_max_gap(f, reach=lambda s, e: 1.29) == (100, 160)
+
+
+def test_unreachable_deeper_gap_keeps_hold(node):
+    # 12-03 뒤집힘 값: 반대편으로 가는 호가 막혀 있으면(장애물을 가로질러야 하면) 그대로 붙잡는다
+    node.previous_best_index = 250
+    f = free((100, 160, 2.46), (170, 240, 0.89))
+    assert node.find_max_gap(f, reach=lambda s, e: 0.4) == (170, 240)

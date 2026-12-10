@@ -149,7 +149,7 @@ class ReactiveFollowGap(Node):
         # 0.30이면 0.91 m 미만인 길은 안 보여서, obstacle 맵의 0.65 m 통로를
         # 놓치고 막다른 옆 공간으로 들어갔다. 차체 충돌은 휩쓸림 검사가 따로
         # 막으므로 여기는 작게 둔다. 시뮬에서 0.12 이상이면 그 통로가 사라진다.
-        self.side_margin = 0.10
+        self.side_margin = 0.11         # 2026-12-05: 0.10 → 0.11 (버블·확장 1 cm 키움)
         # 뒤축(base_link)에서 LiDAR까지 전방 거리 [m]. 실차는 f1tenth_stack
         # bringup_launch.py의 base_link->laser TF(기본 0.27 m)를 실제 장착
         # 위치로 고치고 이 값도 같이 맞춘다. 시뮬은 차량 위치가 무게중심
@@ -169,14 +169,14 @@ class ReactiveFollowGap(Node):
         # 아래 네 값은 bringup/f1_bringup/config/vesc.yaml과 같아야 한다. 서보
         # 보정(offset/gain)을 바꾸면 여기도 같이 바꾼다.
         # gain이 음수라 servo_min 쪽이 왼쪽이다. 2026-11-26 보정값 (docs/calibration.md 1.9)이면
-        #     왼쪽  (0.53285 - 0.341) / 0.80 = 0.240 rad (13.7도)
+        #     왼쪽  (0.53285 - 0.16) / 0.80 = 0.466 rad (26.7도)  (2026-12-05 servo_min 0.341 → 0.16)
         #     오른쪽 (0.94 - 0.53285) / 0.80 = 0.509 rad (29.2도)
         # 명령 기준 한계다. 이 차는 조향이 좌우 비대칭이라 실제 조향각은 왼쪽이 명령보다 약 10% 크고
         # 오른쪽이 약 10% 작다 (실제 최대: 왼쪽 약 0.29 rad, 오른쪽은 다시 재기 전).
         # (출고값은 gain -1.2135, offset 0.5304, 0.15 / 0.85 → 0.313 / 0.263 rad)
         self.steering_to_servo_gain = -0.80
         self.steering_to_servo_offset = 0.53285
-        self.servo_min = 0.341
+        self.servo_min = 0.16
         self.servo_max = 0.94
         self.max_left_steer, self.max_right_steer = self.servo_steering_range()
 
@@ -185,13 +185,16 @@ class ReactiveFollowGap(Node):
         # 차체 안쪽 + 이 거리 안의 점은 자기 차체 반사로 보고 버린다 [m].
         # 300도 LiDAR는 뒤쪽 빔이 차 위 부품(Jetson, 기둥)에 맞을 수 있다.
         self.self_hit_tolerance = 0.03
-        self.steer_candidates = 25       # 서보 한계 사이 등간격 조향 후보 수
+        self.steer_candidates = 33       # 서보 한계 사이 등간격 조향 후보 수 (간격 약 0.03 rad)
         # 고른 조향의 호는 최소 '속도 * commit_time'만큼 비어 있어야 한다.
         # 다음 스캔에서 조향을 바꿀 수 있으니 멈출 거리까지는 필요 없다.
         # 0.30 s로 두면 좁은 코너 입구에서 필요한 조향까지 막아 obstacle 맵
         # 55회 중 3회 부딪혔고, 0.15 s에서는 0회였다.
-        self.commit_time = 0.15          # [s]
+        # 2026-12-10: 0.15 → 0.20 (사용자 요청). 2.5 m/s에서 0.375 → 0.5 m 앞까지 닿는지 본다.
+        self.commit_time = 0.20          # [s]
         self.min_commit_distance = 0.30  # [m]
+        # 2026-12-10: 3.5 m/s면 0.7 m까지 봐서 위 0.30 s처럼 코너 입구 조향을 막는다. 2.5 m/s 이하(0.5 m)는 그대로
+        self.max_commit_distance = 0.50  # [m]
 
         # --- 센서 전처리 ---------------------------------------------
         # Gap 탐색은 전방 ±75도만 쓴다. LiDAR는 300도를 보지만 그 밖의 점은
@@ -227,6 +230,12 @@ class ReactiveFollowGap(Node):
         # 직전에 고른 Gap은 이만큼 더 깊은 것으로 쳐 준다 [m]. 2026-12-03: 0.5 → 2.0. 장애물 앞에서 양쪽 깊이가
         # 스캔마다 1 m 넘게 출렁여 좌우로 뒤집혔다 (bag 재생: 20° 넘는 목표 뒤집힘 21/23/40 → 7/4/6번)
         self.gap_hold_bonus = 2.0
+        # 2026-12-10: 다른 Gap이 switch_depth_margin [m] 넘게 더 깊고 그 목표로 꺾는 호가 switch_clear_distance [m]
+        # (휩쓸림 검사 거리가 더 짧으면 그 거리)만큼 비어 있으면 가산점을 주지 않는다. 생수병 코너에서 붙잡은 바깥 Gap은
+        # 1.60 m 막다른 벽, 안쪽은 3.07 m에 호가 끝까지 비었는데 가산점 때문에 병 1.2 m 앞에서야 바꿔 박았다.
+        # 장애물 옆을 지나는 중 반대편이 깊어 보이는 경우(위 12-03)는 가로질러야 해서 호가 막혀 그대로 붙잡는다
+        self.switch_depth_margin = 0.5
+        self.switch_clear_distance = 1.0
         # 직전 목표가 이 빔 수 안에서 구간 경계 밖으로 밀려나도 그 구간을 같은 길로 본다 (이 LiDAR 약 10°).
         # 구간이 줄어 경계 밖이 되자 같은 길로 안 봐서 반대쪽으로 뒤집혔다 (2026-12-03 23:36:25.85 bag)
         self.gap_hold_beams = 40
@@ -239,9 +248,16 @@ class ReactiveFollowGap(Node):
         self.min_speed = self.declare_parameter('min_speed', 1.7).value  # [m/s]
         # 제동거리 계산의 전제. 차가 실제로 낼 수 있는 감속도보다
         # 반드시 작게 잡아야 한다. 여기가 안전 마진의 핵심이다.
-        self.max_decel = 5.0             # [m/s^2]
+        # 2026-12-06: 5.0 → 3.5. 5.0이면 2.4 m/s로 장애물 1 m 앞까지 안 줄여 파이프 구간에서 2.1~2.5 m/s로 박았다 (6번).
+        # 실측 감속은 중간값 2.6 m/s² (bag 34번)이지만 통로가 좁아 2.5면 1.65 m부터 줄여 너무 느려서, 2.5 m/s에서
+        # 1.3 m부터 줄이도록 3.5 (사용자 결정). 실측보다 커서 제동 여유는 brake_margin보다 작다
+        # 2026-12-10: 파라미터로 뺐다. car-lap3(3.5 m/s)만 race.launch.py gap_max_decel로 3.0을 준다 (기본 3.5 그대로)
+        self.max_decel = self.declare_parameter('max_decel', 3.5).value  # [m/s^2]
         self.max_accel = 6.0             # 가속 제한 [m/s^2]
         self.max_lat_accel = 7.0         # 코너링 횡가속도 한계 [m/s^2]
+        # 이만큼 [rad] 꺾으면 min_speed까지 줄인다. 2026-12-10: 서보 한계에서 떼어 12-05 전 값(왼쪽 한계 0.24)으로 고정.
+        # 12-05 왼쪽 한계가 0.466이 되자 기준도 같이 커져 0.24 rad에서 1.0 대신 1.73 m/s(랩2)로 커브·장애물 앞을 지났다
+        self.steer_speed_limit = 0.24
         self.brake_margin = 0.40         # 벽 앞에 남길 거리 [m]
         self.front_probe_angle = np.deg2rad(8.0)  # 전방 거리 측정 반각
         # 장애물 근접 뒤 감속: 차체에서 caution_clearance [m] 안으로 무언가를 바짝 지나가면 caution_time [s] 동안
@@ -258,7 +274,7 @@ class ReactiveFollowGap(Node):
         # 코너에서 회전 반경이 커서 바깥 벽으로 밀린다. 코너를 덜 물면
         # 조향에 배율을 곱하지 말고 이 값을 줄인다.
         self.steer_lookahead_time = 0.45  # [s]
-        self.min_steer_lookahead = 0.7    # [m] 2026-12-03: 0.8 → 0.7 (더 빨리 꺾기)
+        self.min_steer_lookahead = 0.5    # [m] 2026-12-10: 0.7 → 0.5 (최저 속도 코너에서 더 일찍 꺾기). 2026-12-03: 0.8 → 0.7
         self.max_steer_lookahead = 2.5    # [m]
         # 조향 저역통과 시상수 [s]. 5 m/s에서 좌우 진동을 막는 핵심 값.
         self.steer_tau = 0.05
@@ -419,7 +435,7 @@ class ReactiveFollowGap(Node):
         edges = np.diff(padded.astype(np.int8))
         return np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
 
-    def find_max_gap(self, free_space_ranges):
+    def find_max_gap(self, free_space_ranges, reach=None):
         """
         가장 좋은 주행 가능 구간의 (시작, 끝) 인덱스를 찾는다 (TODO 3).
 
@@ -436,6 +452,8 @@ class ReactiveFollowGap(Node):
         직전에 고른 구간에는 gap_hold_bonus만큼 깊이를 더해 준다.
         장애물 좌우 Gap이 엇비슷할 때 매 스캔 좌우가 뒤집히면 차는 어느
         쪽으로도 못 들어가고 직진하다가 코앞에서 풀락으로 몰아친다.
+        단, reach(시작, 끝)가 '그 Gap 목표로 꺾은 호가 비어 있는 거리'를 주면, 더 깊은 다른 Gap으로
+        실제로 갈 수 있을 때는 가산점을 주지 않는다 (switch_depth_margin, switch_clear_distance 참고).
         """
         free = np.asarray(free_space_ranges, dtype=float)
         starts, ends = self.find_runs(free > 0.0)
@@ -454,7 +472,10 @@ class ReactiveFollowGap(Node):
             away = np.maximum(0, np.maximum(starts - p, p - (ends - 1)))
             nearest = int(np.argmin(away))
             if away[nearest] <= self.gap_hold_beams:
-                depths[nearest] += self.gap_hold_bonus
+                need = min(self.switch_clear_distance, self.arc_horizon())
+                deeper = np.flatnonzero(depths > depths[nearest] + self.switch_depth_margin)
+                if reach is None or not any(reach(starts[i], ends[i]) >= need for i in deeper):
+                    depths[nearest] += self.gap_hold_bonus
 
         # 깊이 등급에 (배열 크기 + 1)을 곱하면 폭은 절대 깊이를 못 이긴다.
         # 즉 깊이가 같을 때만 폭이 결정에 쓰인다.
@@ -714,9 +735,9 @@ class ReactiveFollowGap(Node):
             speed_by_turn = np.inf
 
         # 조향 한계 (2026-11-29): 서보 한계까지 꺾을수록 max_speed에서 min_speed로 선형으로 줄인다.
-        # 코너링 공식만으로는 이 차의 작은 조향 한계(왼쪽 약 0.24 rad)에서 2.5 m/s 아래로 내려가지 않는다.
-        # 기준은 좌우 한계 중 작은 쪽 (호출하는 쪽이 조향 크기만 넘긴다).
-        limit = min(self.max_left_steer, self.max_right_steer)
+        # 코너링 공식만으로는 이 차의 작은 조향 한계(2026-12-05 전 왼쪽 0.24 rad)에서 2.5 m/s 아래로 내려가지 않는다.
+        # 기준은 steer_speed_limit, 좌우 같다 (호출하는 쪽이 조향 크기만 넘긴다).
+        limit = self.steer_speed_limit
         ratio = min(1.0, abs(steering_angle) / limit) if limit > 0.0 else 1.0
         speed_by_steer = self.max_speed - (self.max_speed - self.min_speed) * ratio
 
@@ -986,8 +1007,19 @@ class ReactiveFollowGap(Node):
         target_view = np.minimum(free, lookahead)
 
         # --- 7. 문턱을 넘은 빔만 남기고 최대 Gap ----------------------
+        # 휩쓸림 검사용 점. Gap 가산점을 뺄지 정할 때와 10단계 조향 검사에 같이 쓴다.
+        points_x, points_y = self.scan_points(data)
+
+        def reach(start, end):
+            """이 Gap의 목표점으로 꺾으면 그 호가 비어 있는 거리 [m]."""
+            index = self.find_best_point(start, end, target_view)
+            angle = data.angle_min + (offset + index) * data.angle_increment
+            distance = min(float(proc[index]), lookahead) if proc[index] > 0.0 else lookahead
+            curvature = np.tan(self.pure_pursuit(angle, distance)) / self.wheelbase
+            return float(self.arc_clearance(points_x, points_y, [curvature])[0])
+
         gap_start, gap_end = self.find_max_gap(
-            np.where(free >= threshold, select_view, 0.0)
+            np.where(free >= threshold, select_view, 0.0), reach
         )
 
         # 문턱이 과해서 후보가 사라지면 min_clearance까지만 낮춘다.
@@ -995,7 +1027,7 @@ class ReactiveFollowGap(Node):
         # 뽑혀 최대 조향으로 돌진한다.
         if gap_end == gap_start and threshold > self.min_clearance:
             gap_start, gap_end = self.find_max_gap(
-                np.where(free >= self.min_clearance, select_view, 0.0)
+                np.where(free >= self.min_clearance, select_view, 0.0), reach
             )
 
         # --- 8. 목표점 -----------------------------------------------
@@ -1034,8 +1066,8 @@ class ReactiveFollowGap(Node):
         # --- 10. 휩쓸림 검사 -------------------------------------------
         # 막힌 조향을 피한 결과를 필터 상태에도 넣는다. 안 넣으면 다음
         # 스캔에서 필터가 막힌 쪽 값에서 다시 출발한다.
-        points_x, points_y = self.scan_points(data)
-        need = max(self.min_commit_distance, self.speed_cmd * self.commit_time)
+        need = min(self.max_commit_distance,
+                   max(self.min_commit_distance, self.speed_cmd * self.commit_time))
         steering_angle, path_distance = self.safe_steering(
             wanted_angle, points_x, points_y, need
         )

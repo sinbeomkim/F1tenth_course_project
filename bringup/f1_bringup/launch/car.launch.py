@@ -44,7 +44,7 @@ def launch(path, **args):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('gap_speed', 'gap_max_speed', 'gap_min_speed', 'camera', 'camera_model', 'camera_driver', 'record', 'joy_config', 'direction', 'lane_straight_speed')}
+           for name in ('gap_speed', 'gap_max_speed', 'gap_min_speed', 'camera', 'camera_model', 'camera_driver', 'record', 'joy_config', 'direction', 'lane_straight_speed', 'gap_max_decel', 'lane_slow_s')}
     vesc = share('f1_bringup', 'config', 'vesc.yaml')
     # joy_config는 bringup도 쓰는 이름이라 비워 두면 그 빈 값이 bringup에 넘어가 조이스틱이 설정 없이 뜬다
     # (RB 잠금이 안 풀려 차가 안 간다, 2026-11-29). 비었으면 bringup 기본 파일을 직접 준다.
@@ -59,7 +59,8 @@ def launch_setup(context):
         # 주행: gap follow + 판단 (+ 카메라 인지·차선 추종)
         launch(share('f1_bringup', 'launch', 'race.launch.py'),
                mode='car', camera=arg['camera'], camera_model=arg['camera_model'], direction=arg['direction'], gap_speed=arg['gap_speed'], gap_max_speed=arg['gap_max_speed'], gap_min_speed=arg['gap_min_speed'],
-               lane_straight_speed=arg['lane_straight_speed']),
+               lane_straight_speed=arg['lane_straight_speed'], gap_max_decel=arg['gap_max_decel'],
+               lane_slow_s=arg['lane_slow_s']),
     ]
     if arg['camera'] == 'true' and arg['camera_driver'] == 'true':
         actions.append(launch(share('spinnaker_camera_driver', 'launch', 'driver_node.launch.py'),
@@ -82,11 +83,13 @@ def generate_launch_description():
         DeclareLaunchArgument('gap_min_speed', default_value='', description='gap follow 최저 속도 [m/s] (실차 기본 0.7)'),
         DeclareLaunchArgument('lane_straight_speed', default_value='',
                               description='카메라 구간 직선 속도 [m/s]. 비우면 끔 (커브와 같은 1.0)'),
+        DeclareLaunchArgument('gap_max_decel', default_value='', description='gap follow 감속 가정 [m/s^2]. 비우면 코드 기본 3.5'),
+        DeclareLaunchArgument('lane_slow_s', default_value='', description='카메라 구간 앞 감속을 거는 테이프 보임 시간 [s]. 비우면 yaml 0.3'),
         DeclareLaunchArgument('camera', default_value='true', description='true | false'),
         DeclareLaunchArgument('camera_model', default_value='auto', choices=['auto', 'hsv', 'mlp'],
                               description='테이프 찾기: auto(실차 = mlp) | hsv | mlp'),
         DeclareLaunchArgument('camera_driver', default_value='true', description='false면 카메라 드라이버를 띄우지 않는다'),
-        DeclareLaunchArgument('direction', default_value='ccw', choices=['cw', 'ccw'], description='트랙 방향 (car-CW / car-CCW.launch.py가 정한다)'),
+        DeclareLaunchArgument('direction', default_value='ccw', choices=['cw', 'ccw'], description='트랙 방향 (car-CCW.launch.py가 정한다)'),
         DeclareLaunchArgument('record', default_value='', description='장면 이름을 주면 ~/bags에 녹화'),
         DeclareLaunchArgument('joy_config', default_value='', description='조이스틱 설정 yaml (비우면 f1tenth_stack 기본)'),
         OpaqueFunction(function=launch_setup),
