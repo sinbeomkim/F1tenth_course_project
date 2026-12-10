@@ -108,7 +108,9 @@ def launch_setup(context):
                  remappings=[('/flir_camera/image_raw', arg['image_topic'])]),
             Node(package='f1_control', executable='lane_follow_node', name='lane_follow', output='screen',
                  parameters=[vehicle, config('f1_control', 'lane_follow.yaml'), lane_params],
-                 remappings=[('/odom', ODOM[arg['mode']][0])]),
+                 remappings=[('/odom', ODOM[arg['mode']][0])]
+                 # creative: 장애물을 비켜 가게 옮긴 중앙선을 따라간다 (lane_obstacle_node)
+                 + ([('/perception/lane_center', '/perception/lane_center_avoid')] if arg['lane_obstacle'] else [])),
         ]
         if arg['lane_obstacle']:
             nodes.append(Node(package='f1_perception', executable='lane_obstacle_node', name='lane_obstacle',
