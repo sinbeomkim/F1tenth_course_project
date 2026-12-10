@@ -71,6 +71,20 @@ def in_lane(points, center, half_width, lidar_x, max_x, beyond_end=0.15) -> np.n
     return ahead & (np.abs(points[:, 1] - center_y(center, points[:, 0])) < half_width)
 
 
+def extend_path(center, extend_m, back=4) -> np.ndarray:
+    """
+    중앙선 끝에 마지막 방향(끝 점과 back개 앞 점)으로 extend_m 늘린 점 하나를 붙인다. 앞으로 안 가면(dx <= 0) 그대로.
+    커브에서는 중앙선이 1 m 남짓만 보여 장애물을 0.6~0.9 m에서야 찾았다 (2026-12-10 203350 bag). 비켜 가기 판정에만 쓴다.
+    """
+    if extend_m <= 0 or len(center) < 2:
+        return center
+    step = center[-1] - center[max(0, len(center) - 1 - back)]
+    n = float(np.hypot(*step))
+    if n < 1e-6 or step[0] <= 0:
+        return center
+    return np.vstack([center, center[-1] + step / n * extend_m])
+
+
 def avoid_offset(d, lane_half, side=0, min_gap=0.40) -> tuple:
     """
     차선 안 장애물 점의 옆 거리 d로 (중앙선을 옮길 거리, 고른 쪽 +1 왼쪽 / -1 오른쪽).
@@ -126,7 +140,8 @@ PARAMS = {
     'pass_half_width_m': 0.20,    # 비켜 갈 경로에서 이만큼 옆까지가 차가 지나갈 곳 (차폭 0.31 / 2 + 여유 0.05).
                                   # 여기에 장애물이 있으면 못 지나간다 (정지). 빈 폭이 0.40 m 이상이어야 지나간다
     'avoid_half_width_m': 0.45,   # 중앙선에서 이만큼 옆까지의 점을 차선 안 장애물로 본다. 0.55(테이프)면 테이프 바로 밖 덕트도 걸렸다
-    'avoid_hold_s': 1.5,          # 장애물이 앞 구간에서 사라진 뒤 이만큼 비켜 간 쪽을 유지 (0.7 m/s로 약 1 m: 차가 옆을 다 지나간다)
+    'avoid_extend_m': 0.8,        # 비켜 가기 판정은 보이는 중앙선 끝에서 마지막 방향으로 이만큼 더 본다 (정지 판정은 안 늘린다)
+    'avoid_hold_s': 1.5,         # 장애물이 앞 구간에서 사라진 뒤 이만큼 비켜 간 쪽을 유지 (0.7 m/s로 약 1 m: 차가 옆을 다 지나간다)
     'max_x_m': 2.5,               # 이보다 먼 점은 안 본다 (차선은 2 m까지 보인다)
     'min_points': 3,
     'lane_timeout_s': 0.3,
@@ -179,9 +194,10 @@ class LaneObstacleNode(Node):
             self.offset, self.side, self.switched = 0.0, 0, False
             return
         center, now_s = self.lane[0], self.now_s()
-        self.inside = in_lane(self.points, center, p['avoid_half_width_m'], p['lidar_x_m'], p['max_x_m'])
+        ahead = extend_path(center, p['avoid_extend_m'])          # 비켜 가기 판정만 더 멀리 본다
+        self.inside = in_lane(self.points, ahead, p['avoid_half_width_m'], p['lidar_x_m'], p['max_x_m'])
         if np.count_nonzero(self.inside) >= p['min_points']:
-            d = self.points[self.inside, 1] - center_y(center, self.points[self.inside, 0])
+            d = self.points[self.inside, 1] - center_y(ahead, self.points[self.inside, 0])
             # 장애물 하나에 한 번만 바꾼다: 테이프 갈림길에서 중앙선이 흔들려 좌우로 두 번 뒤집혔다 (202507 bag 24~25 s 재생)
             min_gap = 0.0 if self.switched else 2 * p['pass_half_width_m']
             offset, side = avoid_offset(d, p['lane_width_m'] / 2, self.side, min_gap)

@@ -6,7 +6,7 @@ import numpy as np
 import yaml
 
 from f1_perception.lane_obstacle_node import (
-    avoid_offset, camera_pose, in_lane, obstacle_m, project, scan_points,
+    avoid_offset, camera_pose, extend_path, in_lane, obstacle_m, project, scan_points,
 )
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
@@ -61,6 +61,18 @@ def test_avoid_goes_to_wider_side_and_keeps_it():
     # 오른쪽으로 정했는데 가까이 가 보니 장애물이 오른쪽 테이프 근처(-0.45)까지 차 있다 → 넓은 왼쪽으로 바꾼다
     wide_right = np.linspace(-0.45, 0.0, 5)
     assert avoid_offset(wide_right, lane_half, side=-1, min_gap=0.40)[1] == 1
+
+
+def test_extend_path_follows_last_direction_and_finds_farther_obstacle():
+    curve = np.array([[0.6, 0.0], [0.8, -0.05], [1.0, -0.15], [1.2, -0.30]])   # 오른쪽으로 휘며 1.2 m까지만 보임
+    ext = extend_path(curve, 0.5, back=1)
+    step = (curve[-1] - curve[-2]) / np.hypot(*(curve[-1] - curve[-2]))
+    assert np.allclose(ext[-1], curve[-1] + 0.5 * step)
+    box = np.c_[np.full(3, 1.5), np.full(3, -0.50)]                              # 휜 방향 끝 너머 상자
+    assert not in_lane(box, curve, 0.45, LIDAR_X, 2.5).any()
+    assert in_lane(box, ext, 0.45, LIDAR_X, 2.5).all()
+    assert extend_path(np.array([[1.0, 0.0], [0.9, 0.3]]), 0.5) is not None      # 뒤로 휘면 그대로 (dx <= 0)
+    assert len(extend_path(np.array([[1.0, 0.0], [0.9, 0.3]]), 0.5)) == 2
 
 
 def test_shifted_path_is_clear_when_gap_is_wide_enough():
