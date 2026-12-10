@@ -171,7 +171,11 @@ class DriveSelectorNode(Node):
 
         tape_now = self.lane is not None and now_s - self.lane[1] < p['lane_gap_s']    # 끊기지 않고 보이는 중
 
-        if self.scan is not None:
+        # creative: 장애물을 비켜 가는 동안은 카메라 구간에서 안 나간다. 옆을 지나는 장애물이 한쪽 '벽'으로 잡혀
+        # 반대쪽 물체와 함께 '양옆 벽'이 되어 gap follow(2.3 m/s)로 넘어가 폭주했다 (2026-12-10 202507·204130 bag)
+        avoiding = (p['obstacle_stop_m'] > 0 and self.camera_section
+                    and self.obstacle_within('lane', p['obstacle_slow_m'], now_s))
+        if self.scan is not None and not avoiding:
             s = self.scan
             left, right = walls_beside(s.ranges, s.angle_min, s.angle_increment, p['wall_near_m'],
                                        p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])
