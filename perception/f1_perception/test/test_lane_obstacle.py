@@ -58,6 +58,9 @@ def test_avoid_goes_to_wider_side_and_keeps_it():
     centered = np.linspace(-0.15, 0.15, 5)
     assert avoid_offset(centered, lane_half, side=-1)[1] == -1         # 고른 쪽은 유지
     assert abs(avoid_offset(centered, lane_half, side=-1)[0] - (-0.35)) < 1e-9
+    # 오른쪽으로 정했는데 가까이 가 보니 장애물이 오른쪽 테이프 근처(-0.45)까지 차 있다 → 넓은 왼쪽으로 바꾼다
+    wide_right = np.linspace(-0.45, 0.0, 5)
+    assert avoid_offset(wide_right, lane_half, side=-1, min_gap=0.40)[1] == 1
 
 
 def test_shifted_path_is_clear_when_gap_is_wide_enough():
