@@ -37,7 +37,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Float32, String
 
 SOURCES = ('gap', 'lane')
 
@@ -77,13 +77,14 @@ def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_o
     return camera, since_s
 
 
-def select(*, camera_section, gap_fresh, lane_ok) -> str:
+def select(*, camera_section, gap_fresh, lane_ok, lane_blocked=False) -> str:
     """
     쓸 명령 'gap' | 'lane' | 'stop'.
     gap_fresh = 최근 gap follow 명령이 있음. lane_ok = 차선이 보이고 차선 추종 명령도 있음.
+    lane_blocked = 카메라 차선 안 장애물이 obstacle_stop_m보다 가깝다 (creative 전용, 기본 꺼짐).
     """
     if camera_section:
-        return 'lane' if lane_ok else 'stop'
+        return 'lane' if lane_ok and not lane_blocked else 'stop'
     return 'gap' if gap_fresh else 'stop'
 
 
@@ -121,6 +122,9 @@ PARAMS = {
     'lane_gap_s': 0.15,
     'lane_slow_s': 0.3,
     'lane_enter_s': 0.7,
+    'obstacle_stop_m': 0.0,       # creative: 카메라 구간에서 차선 안 장애물이 LiDAR 앞 이만큼 안이면 정지. 0 = 끔 (랩 주행)
+    'obstacle_timeout_s': 0.3,
+    'obstacle_hold_s': 0.3,       # 장애물이 이만큼 계속 보여야 선다. 2026-12-10 bag 16개: 주행 중 오인은 덕트 출구에서 0.25 s 이하로만 튀었다
     'rate_hz': 50.0,
 }
 
@@ -148,6 +152,11 @@ class DriveSelectorNode(Node):
                                  lambda msg: setattr(self, 'lane', (msg, self.now_s())), 10)
         self.create_subscription(LaserScan, '/scan', lambda msg: setattr(self, 'scan', msg),
                                  qos_profile_sensor_data)
+        self.obstacle, self.blocked = None, False    # (차선 안 장애물 거리, 받은 시각), 정지 중인지
+        self.near_since = None                       # 장애물이 obstacle_stop_m 안으로 계속 보이기 시작한 시각
+        if self.p['obstacle_stop_m'] > 0:
+            self.create_subscription(Float32, '/perception/lane_obstacle_m',
+                                     lambda msg: setattr(self, 'obstacle', (msg.data, self.now_s())), 10)
         self.create_timer(1.0 / self.p['rate_hz'], self.run)
 
     def run(self):
@@ -172,8 +181,15 @@ class DriveSelectorNode(Node):
                 self.get_logger().info(f'카메라 구간 진입 (옆 벽 왼쪽 {left}, 오른쪽 {right})' if self.camera_section
                                        else '라이다 구간 복귀')
 
+        near = (self.obstacle is not None and now_s - self.obstacle[1] < p['obstacle_timeout_s']
+                and self.obstacle[0] < p['obstacle_stop_m'])
+        self.near_since = (self.near_since or now_s) if near else None
+        blocked = near and now_s - self.near_since >= p['obstacle_hold_s']
+        if blocked != self.blocked:
+            self.get_logger().info(f'차선 안 장애물 {self.obstacle[0]:.2f} m: 정지' if blocked else '장애물 없음')
+            self.blocked = blocked
         mode = select(camera_section=self.camera_section, gap_fresh=fresh['gap'],
-                      lane_ok=lane_seen and fresh['lane'])
+                      lane_ok=lane_seen and fresh['lane'], lane_blocked=blocked)
         if mode != self.mode:
             self.get_logger().info(f'주행 방식: {self.mode} → {mode}')
             self.mode = mode

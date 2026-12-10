@@ -55,7 +55,7 @@ def gap_speed_params(arg):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction', 'lane_straight_speed', 'gap_max_decel', 'lane_slow_s')}
+           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction', 'lane_straight_speed', 'gap_max_decel', 'lane_slow_s', 'lane_obstacle')}
     if arg['mode'] not in ODOM:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
@@ -65,6 +65,8 @@ def launch_setup(context):
     selector = [config('f1_planning', 'drive_selector.yaml')]
     if arg['lane_slow_s']:
         selector.append({'lane_slow_s': float(arg['lane_slow_s'])})
+    if arg['lane_obstacle']:                      # creative: 카메라 차선 안 장애물 앞에서 정지
+        selector.append({'obstacle_stop_m': float(arg['lane_obstacle'])})
 
     nodes = [
         # 제어: gap follow (수업 코드). /drive 대신 판단 노드에 낸다
@@ -108,6 +110,12 @@ def launch_setup(context):
                  parameters=[vehicle, config('f1_control', 'lane_follow.yaml'), lane_params],
                  remappings=[('/odom', ODOM[arg['mode']][0])]),
         ]
+        if arg['lane_obstacle']:
+            nodes.append(Node(package='f1_perception', executable='lane_obstacle_node', name='lane_obstacle',
+                              output='screen',
+                              parameters=[vehicle, config('f1_perception', 'lane_detection.yaml'),
+                                          {'camera_info_path': config('f1_perception', 'camera_info.yaml')}],
+                              remappings=[('/flir_camera/image_raw', arg['image_topic'])]))
     return nodes
 
 
@@ -126,5 +134,6 @@ def generate_launch_description():
         DeclareLaunchArgument('lane_straight_speed', default_value=''),
         DeclareLaunchArgument('gap_max_decel', default_value=''),
         DeclareLaunchArgument('lane_slow_s', default_value=''),
+        DeclareLaunchArgument('lane_obstacle', default_value='', description='creative: 카메라 차선 안 장애물 정지 거리 [m]. 비우면 끔'),
         OpaqueFunction(function=launch_setup),
     ])
