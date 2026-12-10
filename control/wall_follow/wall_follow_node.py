@@ -75,10 +75,10 @@ class WallFollow(Node):
 
         # 차량의 최대 조향각과 PID 항의 안전 제한값이다.
         # 실차(Traxxas Slash 4x4)는 bringup/f1_bringup/config/vesc.yaml의 서보 매핑
-        # servo = -0.80 * angle + 0.53285 이 [0.341, 0.94]로 잘리므로 그 밖은
+        # servo = -0.80 * angle + 0.53285 이 [0.16, 0.94]로 잘리므로 그 밖은
         # 바퀴에 안 나온다 (2026-11-26 보정). 서보 보정값을 바꾸면 아래 두 값도 다시 계산한다.
         # 명령 기준 값이다. 실제 조향은 왼쪽이 약 10% 더, 오른쪽이 약 10% 덜 꺾인다 (docs/calibration.md 1.10)
-        self.max_left_steering = 0.240   # (0.53285 - 0.341) / 0.80 [rad]
+        self.max_left_steering = 0.466   # (0.53285 - 0.16) / 0.80 [rad]
         self.max_right_steering = 0.509  # (0.94 - 0.53285) / 0.80 [rad]
         self.integral_limit = 2.0                  # I항의 과도한 누적을 막는 제한값
         self.derivative_limit = 5.0                # 센서 노이즈로 인한 D항 급증 제한값

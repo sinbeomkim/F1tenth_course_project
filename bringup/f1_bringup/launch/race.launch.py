@@ -13,6 +13,8 @@
     gap_speed     gap follow 속도를 이 값 [m/s]로 고정 (min=max). 실차 기본 범위 0.7~1.5, 시뮬 기본 범위 1.7~4.5
     gap_max_speed gap follow 직선 최고 속도 [m/s]. 조향을 많이 할수록 gap_min_speed까지 줄인다. gap_speed가 있으면 무시
     gap_min_speed gap follow 최저 속도 [m/s] (실차 기본 0.7, 시뮬 기본 1.7). gap_speed가 있으면 무시
+    gap_max_decel gap follow 감속 가정 [m/s^2]. 비우면 코드 기본 3.5 (car-lap3만 3.0)
+    lane_slow_s   테이프가 이만큼 [s] 보이면 카메라 구간 앞 감속. 비우면 drive_selector.yaml 값 (car-lap3만 0.1)
     camera        true | false. 인지(lane_detection) + 차선 추종. 카메라 바닥 보정 전에는 false
     lane_straight_speed  카메라 구간에서 보이는 중앙선이 길고 곧을 때 속도 [m/s]. 비우면 끔 (커브와 같은 속도, 실차 1.0)
     image_topic   카메라 영상 토픽 (기본 /flir_camera/image_raw = spinnaker_camera_driver)
@@ -53,19 +55,25 @@ def gap_speed_params(arg):
 
 def launch_setup(context):
     arg = {name: LaunchConfiguration(name).perform(context)
-           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction', 'lane_straight_speed')}
+           for name in ('mode', 'camera', 'image_topic', 'sim_floor', 'gap_speed', 'gap_max_speed', 'gap_min_speed', 'drive_topic', 'camera_model', 'direction', 'lane_straight_speed', 'gap_max_decel', 'lane_slow_s')}
     if arg['mode'] not in ODOM:
         raise RuntimeError(f"mode는 sim 또는 car (지금 {arg['mode']!r})")
     vehicle = config('f1_bringup', 'vehicle.yaml')
+    gap_params = gap_speed_params(arg)
+    if arg['gap_max_decel']:
+        gap_params['max_decel'] = float(arg['gap_max_decel'])
+    selector = [config('f1_planning', 'drive_selector.yaml')]
+    if arg['lane_slow_s']:
+        selector.append({'lane_slow_s': float(arg['lane_slow_s'])})
 
     nodes = [
         # 제어: gap follow (수업 코드). /drive 대신 판단 노드에 낸다
         Node(package='gap_follow', executable='reactive_node.py', name='reactive_node', output='screen',
-             parameters=[gap_speed_params(arg)],
+             parameters=[gap_params],
              remappings=[('/drive', '/control/gap_drive')]),
         # 판단: gap / 차선 추종 중 하나를 골라 /drive로
         Node(package='f1_planning', executable='drive_selector_node', name='drive_selector', output='screen',
-             parameters=[config('f1_planning', 'drive_selector.yaml')],
+             parameters=selector,
              remappings=[('/drive', arg['drive_topic'])]),
     ]
     if arg['camera'] == 'true':
@@ -116,5 +124,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gap_max_speed', default_value=''),
         DeclareLaunchArgument('gap_min_speed', default_value=''),
         DeclareLaunchArgument('lane_straight_speed', default_value=''),
+        DeclareLaunchArgument('gap_max_decel', default_value=''),
+        DeclareLaunchArgument('lane_slow_s', default_value=''),
         OpaqueFunction(function=launch_setup),
     ])

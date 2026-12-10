@@ -44,6 +44,17 @@ def test_enter_on_tape_alone_and_stay_between_walls():
     assert run_section(True, 1.0, True, True, True), '테이프가 보이는 동안은 양옆이 벽이어도 안 나온다'
 
 
+def test_exit_on_walls_even_with_tape():
+    # 출구 테이프가 파이프 입구까지 이어진다: 들어간 뒤 충분히 지났으면 테이프가 보여도 양옆 벽으로 나온다
+    def run(exit_on_walls, seconds=0.3, dt=0.02):
+        camera, since = True, None
+        for k in range(int(seconds / dt)):
+            camera, since = section_step(camera, since, True, True, True, k * dt, 0.2, 0, exit_on_walls=exit_on_walls)
+        return camera
+    assert not run(True), '양옆 벽이면 테이프가 보여도 나온다'
+    assert run(False), '끄면 예전처럼 테이프가 보이는 동안 안 나온다'
+
+
 def test_enter_when_one_wall_ends():
     # enter_open_sides 1: 한쪽 벽이 먼저 끝나면 그때 넘겨받는다 (gap follow가 빈 쪽으로 차를 돌리기 전에)
     assert run_section(False, 0.3, True, False, True, open_sides=1)

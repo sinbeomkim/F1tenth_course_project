@@ -15,7 +15,9 @@
                    차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
     카메라 구간 판단 (section_step): 테이프가 lane_enter_s 동안 계속 보이고 옆 벽이 enter_open_sides쪽
                    이상 비면 들어간다 (0 = 벽은 안 본다). 테이프가 안 보이고 양옆 다 벽인 상태가
-                   switch_hold_s 이어지면 나온다.
+                   switch_hold_s 이어지면 나온다. 들어간 지 exit_walls_after_s가 지나면 테이프가 보여도
+                   양옆 벽만으로 나온다: 출구 테이프가 파이프 입구까지 이어져 차가 벽 사이에 들어가서도
+                   차선 추종이 계속 몰다 벽에 박았다 (2026-12-06 bag, 넘겨받을 때 앞 0.33~0.44 m).
                    enter_open_sides 1 = 한쪽 벽만 끝나도 넘겨받는다 (2026-12-03~). 2 = 양쪽 다 끝나야
                    (그 전 규칙). 2면 한쪽 벽이 먼저 끝나는 동안 gap follow가 빈 쪽으로 차를 돌려
                    차선 밖으로 샜다 (실차). 나오는 규칙(양쪽 다 벽)은 그대로라 들어가고 나오는 기준이 달라
@@ -57,14 +59,16 @@ def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min
             bool(np.count_nonzero(band & (y < 0)) >= min_points))
 
 
-def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_open_sides=2) -> tuple:
+def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_open_sides=2,
+                 exit_on_walls=False) -> tuple:
     """
     카메라 구간 상태 한 스텝. (camera, since_s)를 돌려준다.
     since_s는 '바꾸고 싶은 상태'가 시작된 시각이다. 차선 조건이 있어야 라이다 구간의 넓은
     코너를 카메라 구간으로 착각하지 않는다. enter_open_sides = 들어갈 때 비어야 하는 옆 수 (1 또는 2).
+    exit_on_walls = 테이프가 보여도 양옆 벽만으로 나온다 (들어간 뒤 충분히 지났을 때 노드가 켠다).
     """
     open_sides = int(not left) + int(not right)
-    want = (left and right and not lane_seen) if camera else (lane_seen and open_sides >= enter_open_sides)
+    want = (left and right and (exit_on_walls or not lane_seen)) if camera else (lane_seen and open_sides >= enter_open_sides)
     if not want:
         return camera, None
     since_s = now_s if since_s is None else since_s
@@ -113,6 +117,7 @@ PARAMS = {
     'wall_along_m': 0.50,
     'wall_min_points': 3,
     'switch_hold_s': 0.2,
+    'exit_walls_after_s': 2.0,
     'lane_gap_s': 0.15,
     'lane_slow_s': 0.3,
     'lane_enter_s': 0.7,
@@ -160,7 +165,8 @@ class DriveSelectorNode(Node):
             self.camera_section, self.since_s = section_step(
                 self.camera_section, self.since_s, left, right, tape_now, now_s,
                 p['switch_hold_s'] if self.camera_section else p['lane_enter_s'],
-                p['enter_open_sides'])
+                p['enter_open_sides'],
+                exit_on_walls=self.entered_s is not None and now_s - self.entered_s >= p['exit_walls_after_s'])
             if self.camera_section != was:
                 self.entered_s = now_s if self.camera_section else None
                 self.get_logger().info(f'카메라 구간 진입 (옆 벽 왼쪽 {left}, 오른쪽 {right})' if self.camera_section
