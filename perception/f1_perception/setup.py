@@ -26,6 +26,7 @@ setup(
             'train_tape = f1_perception.train_tape:main',
             'check_mask = f1_perception.check_mask:main',
             'sim_camera_node = f1_perception.sim_camera_node:main',
+            'lane_obstacle_node = f1_perception.lane_obstacle_node:main',
         ],
     },
 )

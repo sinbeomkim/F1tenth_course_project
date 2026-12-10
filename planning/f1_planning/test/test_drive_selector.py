@@ -76,6 +76,11 @@ def test_camera_section_never_uses_gap():
     assert select(camera_section=True, gap_fresh=True, lane_ok=False) == 'stop'
 
 
+def test_lane_obstacle_stops_only_in_camera_section():
+    assert select(camera_section=True, gap_fresh=True, lane_ok=True, lane_blocked=True) == 'stop'
+    assert select(camera_section=False, gap_fresh=True, lane_ok=True, lane_blocked=True) == 'gap'
+
+
 @pytest.mark.parametrize('camera, lane, in_section_s, expected', [
     (False, True, 0.0, True),    # 라이다 구간 + 테이프 보임 (카메라 구간 바로 앞) → 상한
     (False, False, 0.0, False),  # 테이프 안 보임 → 그대로
