@@ -30,7 +30,8 @@ CAMERA_SERIAL = "'25320911'"   # Spinnaker 시리얼 (USB iSerial 01825DCF가 �
 RECORD_TOPICS = [
     '/flir_camera/image_raw', '/flir_camera/camera_info', '/flir_camera/meta', '/tf_static',
     '/scan', '/odom', '/odom_corrected', '/sensors/core', '/commands/servo/position', '/commands/motor/speed',
-    '/perception/lane_center', '/planning/drive_mode', '/drive', '/joy', '/perception/lane_obstacle_m',
+    '/perception/lane_center', '/planning/drive_mode', '/drive', '/joy',
+    '/perception/lane_obstacle_m', '/perception/path_blocked_m', '/perception/lane_center_avoid',   # creative만 나온다
 ]
 
 

@@ -5,7 +5,9 @@ import os
 import numpy as np
 import yaml
 
-from f1_perception.lane_obstacle_node import camera_pose, in_lane, obstacle_m, project, scan_points
+from f1_perception.lane_obstacle_node import (
+    avoid_offset, camera_pose, in_lane, obstacle_m, project, scan_points,
+)
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 VEHICLE = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'bringup', 'f1_bringup', 'config', 'vehicle.yaml')
@@ -41,9 +43,28 @@ def test_ignores_points_beyond_visible_lane():
     assert not in_lane(pts, short, 0.30, LIDAR_X, 2.5).any()
 
 
-def test_scan_points_drops_inf_and_puts_lidar_ahead_of_base_link():
-    pts = scan_points([1.0, np.inf, 0.0], 0.0, np.pi / 2, LIDAR_X)
-    assert np.allclose(pts, [[LIDAR_X + 1.0, 0.0]])
+def test_scan_points_drops_inf_and_own_body():
+    assert np.allclose(scan_points([1.0, np.inf, 0.0], 0.0, np.pi / 2, LIDAR_X), [[LIDAR_X + 1.0, 0.0]])
+    # 앞 1 m, 바로 뒤 0.1 m (차체), 왼쪽 0.5 m: 각도 0, π/2, π 순서라 왼쪽이 가운데
+    got = scan_points([1.0, 0.5, 0.1], 0.0, np.pi / 2, LIDAR_X)
+    assert np.allclose(got, [[LIDAR_X + 1.0, 0.0], [LIDAR_X, 0.5]])   # 뒤 0.1 m는 차체라 빠진다
+
+
+def test_avoid_goes_to_wider_side_and_keeps_it():
+    lane_half = 0.55
+    box_right = np.linspace(-0.40, -0.10, 5)                           # 장애물이 오른쪽에 붙어 있다
+    offset, side = avoid_offset(box_right, lane_half)
+    assert side == 1 and abs(offset - (-0.10 + 0.55) / 2) < 1e-9      # 왼쪽 빈 공간 [-0.10, 0.55]의 가운데
+    centered = np.linspace(-0.15, 0.15, 5)
+    assert avoid_offset(centered, lane_half, side=-1)[1] == -1         # 고른 쪽은 유지
+    assert abs(avoid_offset(centered, lane_half, side=-1)[0] - (-0.35)) < 1e-9
+
+
+def test_shifted_path_is_clear_when_gap_is_wide_enough():
+    box = np.c_[np.full(5, 1.2), np.linspace(-0.15, 0.15, 5)]          # 차선 가운데 폭 0.3 m 상자 → 양쪽 빈 폭 0.40
+    offset, _ = avoid_offset(box[:, 1], 0.55)
+    assert not in_lane(box, STRAIGHT + [0.0, offset], 0.20, LIDAR_X, 2.5).any()   # 비켜 간 경로는 비었다
+    assert in_lane(box, STRAIGHT, 0.20, LIDAR_X, 2.5).all()                       # 원래 경로는 막혔다
 
 
 def test_camera_pose_matches_lane_detection_floor_calibration():

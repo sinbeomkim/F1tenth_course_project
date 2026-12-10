@@ -122,7 +122,10 @@ PARAMS = {
     'lane_gap_s': 0.15,
     'lane_slow_s': 0.3,
     'lane_enter_s': 0.7,
-    'obstacle_stop_m': 0.0,       # creative: 카메라 구간에서 차선 안 장애물이 LiDAR 앞 이만큼 안이면 정지. 0 = 끔 (랩 주행)
+    # creative (lane_obstacle_node): obstacle_stop_m가 0이면 아래 셋 다 끔 (랩 주행)
+    'obstacle_stop_m': 0.0,       # 카메라 구간에서 비켜 갈 경로 위 장애물(path_blocked_m)이 LiDAR 앞 이만큼 안이면 정지
+    'obstacle_slow_m': 2.0,       # 카메라 구간에서 차선 안 장애물(lane_obstacle_m, 옆이면 0)이 이만큼 안이면 감속
+    'obstacle_slow_mps': 0.7,     # 비켜 가는 동안 속도. lane_follow.yaml: 실차 모터가 너무 느리면 덜컹거린다
     'obstacle_timeout_s': 0.3,
     'obstacle_hold_s': 0.3,       # 장애물이 이만큼 계속 보여야 선다. 2026-12-10 bag 16개: 주행 중 오인은 덕트 출구에서 0.25 s 이하로만 튀었다
     'rate_hz': 50.0,
@@ -152,11 +155,13 @@ class DriveSelectorNode(Node):
                                  lambda msg: setattr(self, 'lane', (msg, self.now_s())), 10)
         self.create_subscription(LaserScan, '/scan', lambda msg: setattr(self, 'scan', msg),
                                  qos_profile_sensor_data)
-        self.obstacle, self.blocked = None, False    # (차선 안 장애물 거리, 받은 시각), 정지 중인지
-        self.near_since = None                       # 장애물이 obstacle_stop_m 안으로 계속 보이기 시작한 시각
+        self.obstacle = {'lane': None, 'path': None}  # (장애물 거리, 받은 시각): 차선 안 / 비켜 갈 경로 위
+        self.blocked, self.slowing = False, False
+        self.near_since = None                       # 경로 위 장애물이 obstacle_stop_m 안으로 계속 보이기 시작한 시각
         if self.p['obstacle_stop_m'] > 0:
-            self.create_subscription(Float32, '/perception/lane_obstacle_m',
-                                     lambda msg: setattr(self, 'obstacle', (msg.data, self.now_s())), 10)
+            for key, topic in (('lane', '/perception/lane_obstacle_m'), ('path', '/perception/path_blocked_m')):
+                self.create_subscription(Float32, topic, lambda msg, k=key: self.obstacle.__setitem__(
+                    k, (msg.data, self.now_s())), 10)
         self.create_timer(1.0 / self.p['rate_hz'], self.run)
 
     def run(self):
@@ -181,13 +186,19 @@ class DriveSelectorNode(Node):
                 self.get_logger().info(f'카메라 구간 진입 (옆 벽 왼쪽 {left}, 오른쪽 {right})' if self.camera_section
                                        else '라이다 구간 복귀')
 
-        near = (self.obstacle is not None and now_s - self.obstacle[1] < p['obstacle_timeout_s']
-                and self.obstacle[0] < p['obstacle_stop_m'])
+        near = self.obstacle_within('path', p['obstacle_stop_m'], now_s)
         self.near_since = (self.near_since or now_s) if near else None
         blocked = near and now_s - self.near_since >= p['obstacle_hold_s']
         if blocked != self.blocked:
-            self.get_logger().info(f'차선 안 장애물 {self.obstacle[0]:.2f} m: 정지' if blocked else '장애물 없음')
+            self.get_logger().info(f"비켜 갈 경로 위 장애물 {self.obstacle['path'][0]:.2f} m: 정지" if blocked
+                                   else '경로 위 장애물 없음')
             self.blocked = blocked
+        slowing = (p['obstacle_stop_m'] > 0 and self.camera_section
+                   and self.obstacle_within('lane', p['obstacle_slow_m'], now_s))
+        if slowing != self.slowing:
+            self.get_logger().info(f"차선 안 장애물: {p['obstacle_slow_mps']} m/s로 비켜 간다" if slowing
+                                   else '차선 안 장애물 지나감')
+            self.slowing = slowing
         mode = select(camera_section=self.camera_section, gap_fresh=fresh['gap'],
                       lane_ok=lane_seen and fresh['lane'], lane_blocked=blocked)
         if mode != self.mode:
@@ -211,11 +222,16 @@ class DriveSelectorNode(Node):
             cmd = self.cmd[mode][0].drive               # 받은 메시지는 고치지 않고 값만 옮긴다
             out.drive.steering_angle = cmd.steering_angle
             out.drive.steering_angle_velocity = cmd.steering_angle_velocity
-            out.drive.speed = speed_limit(cmd.speed, limiting, p['lane_ahead_speed_mps'])
+            out.drive.speed = speed_limit(speed_limit(cmd.speed, limiting, p['lane_ahead_speed_mps']),
+                                          slowing, p['obstacle_slow_mps'])
             out.drive.acceleration = cmd.acceleration
             out.drive.jerk = cmd.jerk
         self.pub_drive.publish(out)
         self.pub_mode.publish(String(data=mode))
+
+    def obstacle_within(self, key, dist_m, now_s) -> bool:
+        o = self.obstacle[key]
+        return o is not None and now_s - o[1] < self.p['obstacle_timeout_s'] and o[0] < dist_m
 
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
