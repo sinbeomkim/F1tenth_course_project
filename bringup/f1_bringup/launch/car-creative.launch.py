@@ -1,4 +1,5 @@
-"""Creative: 랩2 설정 + 카메라 차선 안 장애물 비켜 가기 (f1_perception lane_obstacle_node). 랩 1~3에는 없다.
+"""Creative: 카메라 구간만 주행 + 차선 안 장애물 비켜 가기 (f1_perception lane_obstacle_node). 랩 1~3에는 없다.
+늘 차선 추종만 쓴다 (drive_selector camera_only): gap follow로 넘어가지 않고, 차선을 놓치면 선다.
 
     ros2 launch f1_bringup car-creative.launch.py record:=creative
     ros2 run rqt_image_view rqt_image_view /perception/obstacle_image     # 확인 영상 (빨강 = 차선 안 장애물)

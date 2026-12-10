@@ -127,7 +127,8 @@ PARAMS = {
     'obstacle_slow_m': 2.0,       # 카메라 구간에서 차선 안 장애물(lane_obstacle_m, 옆이면 0)이 이만큼 안이면 감속
     'obstacle_slow_mps': 0.7,     # 비켜 가는 동안 속도. lane_follow.yaml: 실차 모터가 너무 느리면 덜컹거린다
     'obstacle_timeout_s': 0.3,
-    'obstacle_hold_s': 0.3,       # 장애물이 이만큼 계속 보여야 선다. 2026-12-10 bag 16개: 주행 중 오인은 덕트 출구에서 0.25 s 이하로만 튀었다
+    'camera_only': False,         # creative: 늘 카메라 구간 (차선 추종만, 차선을 놓치면 정지). 랩 주행은 끔
+    'obstacle_hold_s': 0.3,      # 장애물이 이만큼 계속 보여야 선다. 2026-12-10 bag 16개: 주행 중 오인은 덕트 출구에서 0.25 s 이하로만 튀었다
     'rate_hz': 50.0,
 }
 
@@ -175,7 +176,9 @@ class DriveSelectorNode(Node):
         # 반대쪽 물체와 함께 '양옆 벽'이 되어 gap follow(2.3 m/s)로 넘어가 폭주했다 (2026-12-10 202507·204130 bag)
         avoiding = (p['obstacle_stop_m'] > 0 and self.camera_section
                     and self.obstacle_within('lane', p['obstacle_slow_m'], now_s))
-        if self.scan is not None and not avoiding:
+        if p['camera_only']:              # creative: 카메라 구간만 달린다. gap follow로 안 넘어가고 차선을 놓치면 선다
+            self.camera_section = True
+        elif self.scan is not None and not avoiding:
             s = self.scan
             left, right = walls_beside(s.ranges, s.angle_min, s.angle_increment, p['wall_near_m'],
                                        p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])

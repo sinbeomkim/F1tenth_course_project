@@ -65,8 +65,8 @@ def launch_setup(context):
     selector = [config('f1_planning', 'drive_selector.yaml')]
     if arg['lane_slow_s']:
         selector.append({'lane_slow_s': float(arg['lane_slow_s'])})
-    if arg['lane_obstacle']:                      # creative: 카메라 차선 안 장애물 앞에서 정지
-        selector.append({'obstacle_stop_m': float(arg['lane_obstacle'])})
+    if arg['lane_obstacle']:                      # creative: 카메라 구간만, 차선 안 장애물 비켜 가기·정지
+        selector.append({'obstacle_stop_m': float(arg['lane_obstacle']), 'camera_only': True})
 
     nodes = [
         # 제어: gap follow (수업 코드). /drive 대신 판단 노드에 낸다
