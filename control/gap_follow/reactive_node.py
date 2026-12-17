@@ -734,11 +734,11 @@ class ReactiveFollowGap(Node):
         else:
             speed_by_turn = np.inf
 
-        # 조향 한계 (2026-11-29): 서보 한계까지 꺾을수록 max_speed에서 min_speed로 선형으로 줄인다.
+        # 조향 한계 (2026-11-29): 서보 한계까지 꺾을수록 max_speed에서 min_speed로 줄인다 (12-17부터 제곱 곡선).
         # 코너링 공식만으로는 이 차의 작은 조향 한계(2026-12-05 전 왼쪽 0.24 rad)에서 2.5 m/s 아래로 내려가지 않는다.
         # 기준은 steer_speed_limit, 좌우 같다 (호출하는 쪽이 조향 크기만 넘긴다).
         limit = self.steer_speed_limit
-        ratio = min(1.0, abs(steering_angle) / limit) if limit > 0.0 else 1.0
+        ratio = min(1.0, abs(steering_angle) / limit) ** 2 if limit > 0.0 else 1.0  # 12-17 제곱: 작은 조향은 거의 안 줄임
         speed_by_steer = self.max_speed - (self.max_speed - self.min_speed) * ratio
 
         # 규정상 정지가 없다. 멈추면 LiDAR 화면이 영영 안 바뀌어
