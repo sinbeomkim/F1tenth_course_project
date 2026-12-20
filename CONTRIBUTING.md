@@ -41,7 +41,7 @@ odometry/odom-steering-gain
 ## 3. PR
 
 - 제목은 `<영역>: <무엇을 왜>` 형식의 영어 한 줄이다. 예: `planning: widen wall_far_m for the 1.6 m corridor`
-- 설명은 PR 템플릿(무엇을 왜 / 바뀐 것 / 확인한 것 / 남은 일)을 채운다.
+- 설명에는 무엇을 왜 바꿨는지, 확인한 것(테스트·시뮬·실차), 남은 일을 적는다.
 - 한 PR에는 한 영역만. 폴더 이동과 동작 변경은 한 PR에 섞지 않는다.
 - PR이 열려 있는 동안 `main`이 바뀌면 `git switch <내 브랜치> && git merge main`으로 맞춘 뒤 다시 push한다.
 

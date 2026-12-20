@@ -141,15 +141,48 @@ export FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/wall_follow/src/f1tenth_wall_gap_fol
 
 ### 4.2 실차 주행
 
-차량 드라이버, 카메라, odom, 주행 노드를 launch 하나로 실행 (`f110`은 따로 띄우지 않음).
+차량 드라이버, 카메라, odom, 주행 노드를 launch 하나로 실행 (`f110`은 따로 띄우지 않음). 모든 주행은 반시계 방향.
 
 ```bash
 source ~/f1tenth_ws/install/setup.bash && source ~/wall_follow/install/setup.bash
-ros2 launch f1_bringup car-lap1.launch.py record:=lap1          # 랩1: gap follow 최고 1.5 m/s
-ros2 launch f1_bringup car-lap2.launch.py record:=lap2          # 랩2: gap follow 1.0~2.5 m/s
-ros2 launch f1_bringup car-lap3.launch.py record:=lap3          # 랩3: gap follow 1.0~3.0 m/s
-ros2 launch f1_bringup car-creative.launch.py record:=creative  # 창의·도전: 카메라 구간 장애물 회피
 ```
+
+| 주행 | launch | 라이다 구간 (gap follow) | 카메라 구간 (차선 추종) |
+| --- | --- | --- | --- |
+| 랩1 | `car-lap1.launch.py` | 0.7~1.5 m/s | 곧은 곳 2.0, 커브·출구 1.0 m/s |
+| 랩2 | `car-lap2.launch.py` | 1.0~2.5 m/s | 곧은 곳 2.0, 커브·출구 1.0 m/s |
+| 랩3 | `car-lap3.launch.py` | 1.0~3.0 m/s | 곧은 곳 2.0, 커브·출구 1.0 m/s |
+| 창의·도전 | `car-creative.launch.py` | 사용 안 함 (카메라 구간만 주행) | 1.0 m/s, 장애물 2 m 안 0.7 m/s, 막히면 0.6 m 앞 정지 |
+
+공통: 카메라 구간 진입 전후 1.0 m/s 상한, 테이프 검출은 학습 모델(MLP → LUT).
+gap follow 속도는 직선 최고 ~ 최대 조향 때 최저 (조향할수록 감속).
+
+#### 랩1: 라이다 구간 최고 1.5 m/s
+
+```bash
+ros2 launch f1_bringup car-lap1.launch.py record:=lap1
+```
+
+#### 랩2: 라이다 구간 최고 2.5 m/s
+
+```bash
+ros2 launch f1_bringup car-lap2.launch.py record:=lap2
+```
+
+#### 랩3: 라이다 구간 최고 3.0 m/s
+
+```bash
+ros2 launch f1_bringup car-lap3.launch.py record:=lap3
+```
+
+#### 창의·도전: 카메라 구간 장애물 회피
+
+```bash
+ros2 launch f1_bringup car-creative.launch.py record:=creative
+ros2 run rqt_image_view rqt_image_view /perception/obstacle_image   # 확인 영상 (빨강 = 차선 안 장애물)
+```
+
+#### 공통 사용법
 
 - **조이스틱**: RB를 누르고 있는 동안만 자율 주행, 떼면 정지. LB는 수동 주행
 - `record:=이름`: `~/bags`에 녹화 (60초마다 분할). 빼면 녹화 안 함
@@ -157,7 +190,6 @@ ros2 launch f1_bringup car-creative.launch.py record:=creative  # 창의·도전
 - 다른 속도 시험: `ros2 launch f1_bringup car-CCW.launch.py gap_max_speed:=2.0 gap_min_speed:=1.0 lane_straight_speed:=2.0`.
   인자 설명은 `bringup/f1_bringup/launch/car.launch.py` 맨 위
 - 지금 쓰는 명령 확인: `ros2 topic echo /planning/drive_mode` (gap / lane / stop)
-- 창의·도전 확인 영상: `ros2 run rqt_image_view rqt_image_view /perception/obstacle_image`
 
 ### 4.3 시뮬레이터
 
