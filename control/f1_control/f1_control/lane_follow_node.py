@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 """
-제어: 인지가 낸 차선 중앙선을 Pure Pursuit로 따라간다.
+제어: 차선 중앙선을 Pure Pursuit로 추종.
 
-입력   /perception/lane_center   nav_msgs/Path       차선 중앙선 (base_link 기준, stamp = 사진을 찍은 시각)
-       /odom                     nav_msgs/Odometry   지연 보정용 차 움직임. launch가 연결한다
-                                                     (시뮬 /ego_racecar/odom = 무게중심, 실차 /odom_corrected = 뒤축, vesc_odom_node)
-출력   /control/lane_drive       ackermann_msgs/AckermannDriveStamped
-                                 차선을 lost_timeout_s 안에 봤을 때만 낸다. 언제 이 명령을 쓸지는 판단 노드가 정한다.
+입력   /perception/lane_center   nav_msgs/Path       차선 중앙선 (base_link 기준, stamp = 촬영 시각)
+       /odom                     nav_msgs/Odometry   지연 보정용 (시뮬 /ego_racecar/odom = 무게중심, 실차 /odom_corrected = 뒤축)
+출력   /control/lane_drive       ackermann_msgs/AckermannDriveStamped   차선을 lost_timeout_s 안에 봤을 때만 발행
 
-지연 보정 (compensate_latency): 중앙선은 사진을 찍은 순간의 차 기준이다. 사진이 찍혀 중앙선이 오기까지
-(2026-11-22 시뮬 측정 0.15~0.2 s) 차가 움직였으므로, odom으로 찍은 시각 → 지금 움직인 만큼 중앙선을 옮겨 쓴다.
-옮기지 않으면 늘 한 박자 늦게 꺾어 약 2초 주기로 출렁인다. odom이 없거나 찍은 시각이 odom 기록 밖이면
-옮기지 않고 그대로 쓴다.
+지연 보정 (compensate_latency): 중앙선은 촬영 순간의 차 기준. 중앙선이 도착하기까지(시뮬 0.15~0.2 s) 차가 움직인 만큼
+odom으로 중앙선을 옮겨 사용 (안 옮기면 한 박자 늦게 꺾어 출렁임). odom이 없거나 촬영 시각이 기록 밖이면 그대로 사용.
 
 속도 (lane_speed): 보이는 중앙선이 길고 곧으면 straight_speed_mps, 휘었거나 짧으면 speed_mps.
-straight_speed_mps가 speed_mps 이하면(기본 0) 늘 speed_mps다. 실차는 launch 인자 lane_straight_speed로 켠다.
+straight_speed_mps가 speed_mps 이하(기본 0)면 항상 speed_mps. 실차는 launch 인자 lane_straight_speed로 설정.
 
-중앙선이 straight_after_s보다 오래 안 오면 핸들을 편다(조향 0, 속도 speed_mps). 테이프가 끝나는 카메라 구간
-출구에서 마지막 중앙선(곡선 끝을 늘려 맞춘 모양)을 계속 따라가면 핸들을 크게 꺾기 때문이다. 시뮬 기록에서
-중앙선이 0.12 s 넘게 끊긴 곳은 모두 구간 끝 0.6 m 안이었다 (2026-11-22).
+중앙선이 straight_after_s보다 오래 안 오면 조향 0 (구간 출구에서 마지막 중앙선을 따라 크게 꺾는 것 방지).
 """
 
 from collections import deque
@@ -34,16 +28,16 @@ from rclpy.node import Node
 from f1_control.pure_pursuit import point_at_distance, steering, to_body
 
 PARAMS = {
-    'wheelbase_m': 0.3302,      # bringup/f1_bringup/config/vehicle.yaml에서 온다
-    'cog_x_m': 0.17145,         # vehicle.yaml. odom_point가 cog일 때 뒤축까지 거리
+    'wheelbase_m': 0.3302,      # vehicle.yaml 값으로 덮어씀
+    'cog_x_m': 0.17145,         # 뒤축 → 무게중심 [m] (odom_point가 cog일 때), vehicle.yaml
     'lookahead_m': 0.90,
     'speed_mps': 1.7,
-    'straight_speed_mps': 0.0,  # 보이는 중앙선이 길고 곧을 때 속도. speed_mps 이하면 끈다 (늘 speed_mps)
+    'straight_speed_mps': 0.0,  # 곧은 구간 속도. speed_mps 이하면 끔
     'lost_timeout_s': 0.5,
     'straight_after_s': 0.2,
     'compensate_latency': True,
-    'odom_point': 'rear_axle',  # odom 위치가 차의 어느 점인가: rear_axle | cog (launch가 넘긴다)
-    'odom_history_s': 1.0,      # 이만큼의 odom을 기억한다 (지연보다 길게)
+    'odom_point': 'rear_axle',  # odom 기준점: rear_axle | cog (launch에서 설정)
+    'odom_history_s': 1.0,      # odom 기록 길이 [s] (지연보다 길게)
     'rate_hz': 30.0,
 }
 
@@ -53,16 +47,16 @@ def lane_command(points: np.ndarray, lookahead_m: float, wheelbase_m: float) -> 
     return steering(*point_at_distance(points, lookahead_m), wheelbase_m)
 
 
-# 직선/커브 판단 (2026-12-03 lap2 bag): 직선에서 중앙선이 돌아간 각도 0.10~0.33 rad, 보이는 길이 1.1~1.4 m.
-# 커브와 출구는 0.46 rad 이상. 파이프 통로 입구에서는 중앙선이 0.3 m 안팎으로 짧아져 각도가 0으로 나온다.
+# 직선/커브 판단 기준 (실차 bag): 직선에서 중앙선이 돌아간 각도 0.10~0.33 rad, 커브와 출구는 0.46 rad 이상.
+# 너무 짧게 보이는 중앙선(구간 출구)은 각도가 0으로 나와 길이 조건도 같이 확인
 STRAIGHT_TURN_RAD, CURVE_TURN_RAD, STRAIGHT_MIN_LENGTH_M = 0.30, 0.45, 0.8
 
 
 def lane_speed(points: np.ndarray, curve_mps: float, straight_mps: float) -> float:
     """
-    중앙선 점들(차에 가까운 것부터) → 속도. 첫 점에서 0.3 m 이상 떨어진 점들 쪽 방향이 정면에서 가장 많이 돌아간
-    각도가 STRAIGHT_TURN_RAD 이하면 straight_mps, CURVE_TURN_RAD 이상이면 curve_mps, 그 사이는 선형.
-    보이는 중앙선이 STRAIGHT_MIN_LENGTH_M보다 짧으면 휘었는지 알 수 없어 curve_mps.
+    중앙선 점들(차에 가까운 것부터) → 속도. 첫 점에서 0.3 m 이상 떨어진 점 방향이 정면에서 가장 많이 돌아간 각도가
+    STRAIGHT_TURN_RAD 이하면 straight_mps, CURVE_TURN_RAD 이상이면 curve_mps, 그 사이는 선형.
+    보이는 길이가 STRAIGHT_MIN_LENGTH_M보다 짧으면 curve_mps.
     """
     reach = points - points[0]
     far = np.hypot(reach[:, 0], reach[:, 1]) >= 0.3
@@ -74,7 +68,7 @@ def lane_speed(points: np.ndarray, curve_mps: float, straight_mps: float) -> flo
 
 
 def lane_steering(points, age_s, lookahead_m, wheelbase_m, straight_after_s) -> float:
-    """중앙선이 age_s 전 것이다. straight_after_s보다 오래됐으면 0 (핸들을 편다), 아니면 Pure Pursuit."""
+    """중앙선이 straight_after_s보다 오래됐으면 조향 0, 아니면 Pure Pursuit."""
     return 0.0 if age_s > straight_after_s else lane_command(points, lookahead_m, wheelbase_m)
 
 
@@ -101,7 +95,7 @@ def pose_at(history, stamp_s):
 
 
 def shift_path(points: np.ndarray, pose_then, pose_now) -> np.ndarray:
-    """pose_then(사진 찍을 때 뒤축 자세) 기준 점들을 pose_now(지금) 기준으로. 그사이 차가 움직인 만큼 옮긴다."""
+    """pose_then(촬영 때 뒤축 자세) 기준 점들 → pose_now(지금) 기준."""
     x, y, yaw = pose_then
     c, s = np.cos(yaw), np.sin(yaw)
     world = np.stack([x + c * points[:, 0] - s * points[:, 1], y + s * points[:, 0] + c * points[:, 1]], axis=1)
@@ -155,7 +149,7 @@ class LaneFollowNode(Node):
                 self.missed = 0
             else:
                 self.missed += 1
-                if self.missed == int(self.p['rate_hz']):     # 1초 내내 못 맞추면 한 번 알린다
+                if self.missed == int(self.p['rate_hz']):     # 1초 내내 실패하면 한 번 경고
                     self.get_logger().warn('중앙선을 찍은 시각이 odom 기록 밖이다. 지연 보정 없이 따라간다 '
                                            '(odom이 안 오거나 두 시각의 기준 시계가 다르다)')
         out = AckermannDriveStamped()
@@ -163,7 +157,7 @@ class LaneFollowNode(Node):
         out.header.frame_id = 'base_link'
         out.drive.steering_angle = lane_steering(points, age_s, self.p['lookahead_m'], self.p['wheelbase_m'],
                                                  self.p['straight_after_s'])
-        # 오래된 중앙선(핸들을 펴는 중)으로는 직선인지 모른다: 커브 속도
+        # 오래된 중앙선(조향 0 중)은 직선 여부를 알 수 없어 커브 속도
         out.drive.speed = (lane_speed(points, self.p['speed_mps'], self.p['straight_speed_mps'])
                            if age_s <= self.p['straight_after_s'] else self.p['speed_mps'])
         self.pub_drive.publish(out)
@@ -177,7 +171,7 @@ def stamp_s(stamp) -> float:
 
 
 def declare_params(node: Node, defaults: dict) -> dict:
-    """파라미터를 dynamic typing으로 선언하고 기본값 타입으로 바꿔 dict로 돌려준다 (yaml에 2.0 대신 2를 써도 된다)."""
+    """파라미터 선언 후 기본값 타입으로 변환한 dict 반환 (yaml에 2.0 대신 2를 써도 됨)."""
     return {name: type(default)(node.declare_parameter(
         name, default, ParameterDescriptor(dynamic_typing=True)).value) for name, default in defaults.items()}
 

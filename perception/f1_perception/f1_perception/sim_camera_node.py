@@ -1,28 +1,18 @@
 #!/usr/bin/env python3
 """
-시뮬 전용 가상 카메라: 시뮬 차 위치에서 차 카메라에 찍힐 바닥 영상을 계산해 낸다.
+시뮬 전용 가상 카메라: 시뮬 차 위치에서 카메라에 찍힐 바닥 영상을 계산해 발행.
 
 입력   /ego_racecar/odom         nav_msgs/Odometry   시뮬 차 위치 (무게중심)
-출력   /flir_camera/image_raw    sensor_msgs/Image   bgr8, 카메라 내부값의 해상도 (실차 카메라와 같은 토픽)
+출력   /flir_camera/image_raw    sensor_msgs/Image   bgr8 (실차 카메라와 같은 토픽)
 
-f1tenth 시뮬은 2D라 카메라가 없다. 카메라 구간에서 보이는 건 평평한 바닥의 테이프뿐이라,
-바닥 그림(맵 생성 스크립트의 *_floor.png)을 카메라 내부값·장착값으로 원근 투영하면 실제 카메라
-영상과 같은 모양이 나온다 (평면 → 영상 호모그래피 한 번). 그래서 lane_detection_node(HSV)를
-코드 수정 없이 시뮬에서 돌릴 수 있다.
+2D 시뮬에는 카메라가 없음. 카메라 구간은 평평한 바닥의 테이프라, 바닥 그림(*_floor.png)을 카메라 내부값·장착값으로
+원근 투영(호모그래피)하면 실제 영상과 같은 모양. lane_detection_node를 코드 수정 없이 시뮬에서 실행 가능.
 
     ros2 launch f1_bringup race.launch.py mode:=sim camera:=true sim_floor:=<..._floor.yaml>
 
-덕트와 박스는 바닥 yaml의 pipes/boxes로 세워 바닥 위에 덧그린다 (먼 면부터, 카메라를 등진 면은 빼고).
-덕트는 바닥에 눕힌 지름 pipe_diameter_m 원통(12각, 0.1 m마다 밝기를 바꿔 주름처럼, 끝은 어두운 구멍),
-박스는 직육면체다. 그림자와 박스 무늬는 없다. 노란색이 아니라 lane_detection 결과에는 테이프를 가릴 때만
-영향을 준다.
-
-실제 카메라처럼 지연과 픽셀 잡음을 넣는다 (config/sim_camera.yaml, 0이면 끈다).
-    지연  latency_s + 0~latency_jitter_s 전의 위치로 그리고, 시각 도장은 그 위치의 시각(찍은 순간)으로 찍는다
-    잡음  표준편차 noise_std인 가우스 잡음. 매 장 새로 만들면 1920x1200에서 약 24 ms라 미리 만든 몇 장을 무작위로 돌려 쓴다
-
-못 하는 것: 조명·반사·그림자, 노출 변화, 렌즈 왜곡. 그래서 HSV 범위가 시연장에서 맞는지는 실제 카메라
-사진으로 본다 (docs/calibration.md 3장).
+- 덕트(눕힌 원통)와 박스(직육면체)는 바닥 yaml의 pipes/boxes로 세워 덧그림 (먼 면부터, 카메라를 등진 면 제외)
+- 지연과 픽셀 잡음 추가 (config/sim_camera.yaml, 0이면 끔). 잡음은 미리 만든 몇 장을 무작위로 재사용 (속도)
+- 조명·반사·그림자, 노출 변화, 렌즈 왜곡은 없음. 시연장 테이프 인식은 실제 카메라 영상으로 확인
 """
 
 import os

@@ -1,8 +1,8 @@
-# 시뮬 가상 카메라(sim_camera_node) 설정. 시뮬에서만 쓴다 (race.launch.py mode:=sim camera:=true).
-# 지연·잡음은 0으로 두면 끈다. 장착값은 vehicle.yaml, 바닥 그림은 launch의 sim_floor에서 온다.
+# 시뮬 가상 카메라(sim_camera_node) 설정 (race.launch.py mode:=sim camera:=true).
+# 지연·잡음은 0이면 끔. 장착값은 vehicle.yaml, 바닥 그림은 launch 인자 sim_floor.
 /**:
   ros__parameters:
-    rate_hz: 15.0             # 영상 주기. 실제 카메라는 약 37 fps. 노트북 CPU가 모자라 낮춤 (가상 카메라 혼자 20 Hz에서 코어 약 1.4개)
-    latency_s: 0.04           # 찍은 순간부터 영상이 도착하기까지. 가정값: USB3 전송 + 드라이버 + 색 변환
-    latency_jitter_s: 0.02    # 매 장 0~이 값만큼 더 늦게 (무작위)
-    noise_std: 4.0            # 픽셀 잡음 표준편차 [밝기 0~255]. 가정값: 노출 고정, 밝은 실내
+    rate_hz: 15.0             # 영상 주기 [Hz]. 실제 카메라는 약 37 fps, 노트북 CPU 때문에 낮춤
+    latency_s: 0.04           # 촬영 → 영상 도착 지연 [s] (가정값)
+    latency_jitter_s: 0.02    # 매 장 0~이 값만큼 추가 지연 (무작위) [s]
+    noise_std: 4.0            # 픽셀 잡음 표준편차 [밝기 0~255] (가정값)

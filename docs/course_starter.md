@@ -1,6 +1,6 @@
 # 수업 시작 코드 안내 (원본 README 보존)
 
-> 2026 AI Boot Camp가 준 원본 README다. 저장소 구조가 바뀌어 경로(`wall_follow/`, `gap_follow/`)는 이제 `control/` 아래에 있다.
+> 2026 AI Boot Camp가 준 원본 README다. 저장소 구조가 바뀌어 `gap_follow/`는 이제 `control/` 아래에 있다. `wall_follow/`는 주행에 쓰지 않아 2026-12-19에 뺐다.
 > GL-310 LiDAR 시야각은 아래 표에 180°로 적혀 있지만 우리 차의 실제 스캔은 300°였다 (2026-10-09 확인).
 
 ## 원래 제목: F1TENTH Wall Follow & Follow the Gap
@@ -199,4 +199,4 @@ scan rate       ≈ 40 Hz
 ## 라이선스와 출처
 
 이 교육 자료는 MIT License로 배포된 F1TENTH Lab 3 및 Lab 4 템플릿을
-기반으로 수정했습니다. 자세한 내용은 [LICENSE](LICENSE)를 확인하세요.
+기반으로 수정했습니다. 자세한 내용은 [LICENSE](../LICENSE)를 확인하세요.

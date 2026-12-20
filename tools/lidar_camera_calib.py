@@ -22,7 +22,7 @@ import cv2
 import yaml
 
 RUN = os.path.expanduser("~/calib_run")
-OST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "camera_info.yaml")
+OST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perception", "f1_perception", "config", "camera_info.yaml")
 # 카메라 광학 좌표(x 오른쪽, y 아래, z 앞) -> 몸체 좌표(x 앞, y 왼쪽, z 위)
 R_BODY_FROM_OPT = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], float)
 

@@ -1,11 +1,6 @@
-# 카메라 내부값(intrinsic). ROS camera_calibration 결과(ost.yaml) 형식 그대로다.
-# 2026-11-27 우리 차 카메라로 보정 (FLIR Blackfly S BFS-U3-23S3C, 시리얼 25320911, docs/calibration.md 2장).
-# 1920x1200 전체 센서, 21 fps. 체커보드 A4 안쪽 꼭짓점 10x7, 칸 0.025 m, 50장.
-# 재투영 오차: 장당 중간값 0.96 px, 전체 1.26 px. 보드가 덮은 세로 범위 26~942 px
-# (화면 아래 범퍼 윗선이 약 920 px라 쓰는 영역은 다 덮었다). 원본 사진: Jetson ~/calib_run/intr_1544/
-# 카메라 드라이버도 같은 값을 camera_info로 낸다 (Jetson ~/camera_calibration/ost.yaml).
-# 2026-11-29: 아래 범퍼를 센서 ROI로 잘라 1920x912로 받는다 (드라이버 image_height 912, offset_y 0).
-# 위쪽을 기준으로 아래만 잘랐으므로 내부값(fx, fy, cx, cy)과 왜곡 계수, 바닥 보정 픽셀은 그대로다.
+# 카메라 내부값(intrinsic), ROS camera_calibration 결과(ost.yaml) 형식.
+# FLIR Blackfly S BFS-U3-23S3C, 체커보드 50장, 재투영 오차 1.26 px (docs/calibration.md 2장).
+# 아래 범퍼 부분을 센서 ROI로 잘라 1920x912로 수신. 위쪽 기준으로 잘라 내부값과 왜곡 계수는 그대로.
 image_width: 1920
 image_height: 912
 camera_name: flir_camera

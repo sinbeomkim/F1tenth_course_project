@@ -19,7 +19,8 @@
 | `perception` | `perception/` |
 | `planning` | `planning/` |
 | `control` | `control/` |
-| `localization` | `localization/`, `resources/maps/` |
+| `odometry` | `odometry/` |
+| `tools` | `tools/` (시뮬 맵·기록, 보정·분석 스크립트) |
 | `bringup` | `bringup/`, 차량 상수 |
 | `docs` | 문서만 |
 | `chore` | `.gitignore`, `install_scripts/`, 빌드 설정 |
@@ -30,19 +31,17 @@
 perception/yolo-lane-mask
 control/lane-lookahead
 planning/wall-far-threshold
-localization/odom-steering-gain
+odometry/odom-steering-gain
 ```
 
 ## 2. 작업 순서
 
-명령어는 [README](README.md) 9장 "작업 시작하기"에 있다 (처음 clone, 브랜치 만들기, push, PR, 정리, 충돌).
+빌드와 실행 명령은 [README](README.md) 4장.
 
 ## 3. PR
 
 - 제목은 `<영역>: <무엇을 왜>` 형식의 영어 한 줄이다. 예: `planning: widen wall_far_m for the 1.6 m corridor`
 - 설명은 PR 템플릿(무엇을 왜 / 바뀐 것 / 확인한 것 / 남은 일)을 채운다.
-- **main에는 김신범(판단 담당, README 8장)만 합친다.** 작성자는 브랜치를 push하고 PR을 연 뒤 기다린다.
-  김신범이 확인하고 squash merge한 뒤 브랜치를 지운다. 김신범의 PR은 다른 영역 1명이 먼저 본다.
 - 한 PR에는 한 영역만. 폴더 이동과 동작 변경은 한 PR에 섞지 않는다.
 - PR이 열려 있는 동안 `main`이 바뀌면 `git switch <내 브랜치> && git merge main`으로 맞춘 뒤 다시 push한다.
 
@@ -50,18 +49,18 @@ localization/odom-steering-gain
 
 - [ ] `colcon build --symlink-install`
 - [ ] `colcon test --packages-select <고친 패키지>` 와 `colcon test-result --verbose`
-- [ ] gap follow를 고쳤으면 `control/gap_follow/test/sim_regression.py` 결과(충돌 수, 평균 속도)를 PR에 적는다
+- [ ] gap follow를 고쳤으면 `tools/sim_regression.py` 결과(충돌 수, 평균 속도)를 PR에 적는다
 - [ ] 실차에 영향이 있으면 시뮬에서 `race.launch.py mode:=sim`으로 한 바퀴 돌린 결과를 적는다
 - [ ] 새 계산 로직에는 ROS 없이 도는 테스트를 하나 이상 붙인다
 
 ## 5. 영역 사이 약속
 
-- **토픽**: README 2장 표가 약속이다. 이름이나 뜻을 바꾸려면 그 표와 받는 쪽 코드를 같은 PR에서 고치고, 받는 영역 담당에게 리뷰를 받는다.
+- **토픽**: README 2장 노드 구성이 약속이다. 이름이나 뜻을 바꾸려면 그 표와 받는 쪽 코드를 같은 PR에서 고치고, 받는 영역 담당에게 리뷰를 받는다.
 - **차량 상수**: `bringup/f1_bringup/config/vehicle.yaml`에만 둔다. 다른 곳에 복사하지 않는다.
-  예외로 수업 코드(`gap_follow`, `wall_follow`) 안의 같은 값은 함께 고친다.
+  예외로 수업 코드(`gap_follow`) 안의 같은 값은 함께 고친다.
 - **튜닝 값**: 각 패키지 `config/*.yaml`에 둔다. 코드에 숫자를 직접 쓰지 않는다.
   yaml 최상위 키는 `/**:`이다 (노드 이름으로 쓰면 launch가 붙인 이름과 달라 조용히 무시될 수 있다).
-- **실측값**: yaml 주석에 날짜와 출처를 적는다. 재지 않은 값은 `가정값:` 또는 `확인 필요:`라고 적는다.
+- **실측값**: 측정 과정과 기록은 [docs/calibration.md](docs/calibration.md)에 적는다. 재지 않은 값은 yaml 주석에 `가정값`이라고 적는다.
 
 ## 6. 실차
 

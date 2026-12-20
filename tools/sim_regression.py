@@ -6,12 +6,12 @@ ROS 없이 f110_gym 물리엔진에 노드를 직접 물려서, 여러 출발점
 정해진 시간 동안 달려 보고 충돌 여부를 센다. 시뮬을 한 번 띄워 눈으로
 보는 것보다 훨씬 많은 경우를 몇십 초 만에 확인할 수 있다.
 
-    python3 test/sim_regression.py                  # 기본: obstacle, sim_map
-    python3 test/sim_regression.py --maps sim_map --seconds 30
-    python3 test/sim_regression.py --node /다른/경로/reactive_node.py
-    python3 test/sim_regression.py --perturb 0      # 흔들기 없이 빠르게
-    python3 test/sim_regression.py --set max_speed=5.0 --set side_margin=0.2
-    python3 test/sim_regression.py --fov-deg 180    # 다른 LiDAR FOV로
+    python3 tools/sim_regression.py                  # 기본: obstacle, sim_map
+    python3 tools/sim_regression.py --maps sim_map --seconds 30
+    python3 tools/sim_regression.py --node /다른/경로/reactive_node.py
+    python3 tools/sim_regression.py --perturb 0      # 흔들기 없이 빠르게
+    python3 tools/sim_regression.py --set max_speed=5.0 --set side_margin=0.2
+    python3 tools/sim_regression.py --fov-deg 180    # 다른 LiDAR FOV로
 
 결과가 출발 조건에 민감하다(출발 방향 3.14159와 pi만 달라도 궤적이 갈린다).
 그래서 각 출발점마다 방향을 조금씩 틀어 여러 번 달린다(--perturb).
@@ -47,7 +47,7 @@ import yaml
 
 SIM_ROOT = os.path.expanduser('~/f1sim_C/f1tenth_gym_ros')
 NODE_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), '..', 'reactive_node.py'
+    os.path.dirname(os.path.abspath(__file__)), '..', 'control', 'gap_follow', 'reactive_node.py'
 )
 
 # 맵별 출발점 (x, y, yaw). 양방향, 맵의 서로 다른 구간을 고루 섞었다.

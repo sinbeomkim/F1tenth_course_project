@@ -1,19 +1,18 @@
-"""시뮬 시험 한 번에: 시뮬 + RViz, 주행(가상 카메라 포함), 기록기, 중앙선 Hz, 카메라 화면.
+"""시뮬 시험 전체 실행: 시뮬 + RViz, 주행(가상 카메라 포함), 기록기, 중앙선 Hz, 카메라 화면.
 
     humble && source ~/f1sim_C/install/setup.zsh && source ~/wall_follow/install/setup.zsh
     ros2 launch f1_bringup sim_test.launch.py
-    # 끝낼 때 Ctrl+C 한 번 (기록기가 파일을 닫는다). 결과 보기:
-    python3 ~/wall_follow/src/f1tenth_wall_gap_follow/resources/maps/sim/analyze_run.py <기록 csv>
+    # 종료는 Ctrl+C 한 번 (기록기가 파일을 닫음). 결과 보기:
+    python3 ~/wall_follow/src/f1tenth_wall_gap_follow/tools/sim/analyze_run.py <기록 csv>
 
 인자
     sim_floor   가상 카메라 바닥 그림 yaml. 비우면 시뮬 sim.yaml의 map_path + '_floor.yaml' (시뮬 맵과 같은 트랙)
     record      기록 csv 경로. 비우면 ~/sim_runs/run_<날짜_시간>.csv, false면 기록 안 함
     view        true면 rqt_image_view로 카메라 화면 (기본 true)
-    hz          true면 ros2 topic hz /perception/lane_center를 출력 (기본 true)
+    hz          true면 ros2 topic hz /perception/lane_center 출력 (기본 true)
 
-큰 카메라 영상이 노드 사이에서 빠지지 않게 FASTRTPS_DEFAULT_PROFILES_FILE을 이 launch가 직접 넣는다
-(config/fastdds_large_images.xml, README 4장). 그래서 터미널 설정과 상관없이 같은 조건으로 돈다.
-기록기·분석은 demo_track 전용이다 (resources/maps/sim).
+큰 카메라 영상이 노드 사이에서 빠지지 않게 FASTRTPS_DEFAULT_PROFILES_FILE을 이 launch가 직접 설정
+(config/fastdds_large_images.xml, README 4.1). 기록기·분석은 demo_track 전용 (tools/sim).
 """
 
 import os
@@ -40,7 +39,7 @@ def launch_setup(context):
         sim = yaml.safe_load(open(share('f1tenth_gym_ros', 'config', 'sim.yaml')))['bridge']['ros__parameters']
         floor = sim['map_path'] + '_floor.yaml'
     if not os.path.isfile(floor):
-        raise RuntimeError(f'바닥 그림 yaml이 없다: {floor}. sim.yaml map_path가 resources/maps/sim 맵인지 보거나 sim_floor:=로 준다')
+        raise RuntimeError(f'바닥 그림 yaml이 없다: {floor}. sim.yaml map_path가 tools/sim 맵인지 보거나 sim_floor:=로 준다')
 
     actions = [
         IncludeLaunchDescription(PythonLaunchDescriptionSource(share('f1tenth_gym_ros', 'launch', 'gym_bridge_launch.py'))),

@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """
-인지: 카메라 영상에서 바닥의 노란 테이프 차선을 찾아 차선 중앙선을 발행한다.
+인지: 카메라 영상에서 바닥의 노란 테이프 차선을 찾아 차선 중앙선 발행.
 
-입력   /flir_camera/image_raw        sensor_msgs/Image   카메라 (FLIR Blackfly S, bayer_rggb8. 다른 이름이면 launch의 image_topic 인자)
-출력   /perception/lane_center       nav_msgs/Path       차선 중앙선. frame base_link, stamp = 영상 시각.
-                                                         차선을 찾은 프레임에서만 발행한다.
+입력   /flir_camera/image_raw        sensor_msgs/Image   카메라 (FLIR Blackfly S, bayer_rggb8)
+출력   /perception/lane_center       nav_msgs/Path       차선 중앙선. frame base_link, stamp = 영상 시각. 찾은 프레임에서만 발행
 
 처리 순서
-    1. mask    노란색만 남긴다 (yellow_mask, HSV)
-    2. ground  테이프 덩어리마다 바닥 좌표 [m]로 옮긴다 (ground_lines, 바닥 보정 호모그래피)
-    3. center  좌/우 선을 나눠 맞추고 중앙선을 만든다 (fit_center)
+    1. mask    테이프 마스크 (학습 모델 TapeModel, 없으면 HSV yellow_mask)
+    2. ground  테이프 덩어리마다 바닥 좌표 [m]로 변환 (ground_lines, 호모그래피)
+    3. center  좌/우 테이프를 나누고 중앙선 생성 (fit_center)
 
-바닥 좌표는 base_link(뒷바퀴 축 중심) 기준, x 앞, y 왼쪽 [m]이다. 보정점을 처음부터
-이 좌표로 재면 카메라 장착 위치를 따로 몰라도 된다 (docs/calibration.md 2장).
-YOLO 등으로 바꿀 때는 yellow_mask만 바꾸면 된다. 뒤 단계는 마스크만 받는다.
+바닥 좌표: base_link(뒷바퀴 축 중심) 기준, x 앞, y 왼쪽 [m] (docs/calibration.md 2장).
 """
 
 import cv2
@@ -34,7 +31,7 @@ STRAIGHT = np.array([[0.0, 0.0], [5.0, 0.0]])     # 정면 직선 중앙선 (점
 
 
 # =====================================================================
-# 계산 (ROS 없음, test/test_lane_detection.py가 직접 부른다)
+# 계산 (ROS 없음, test/test_lane_detection.py에서 직접 호출)
 # =====================================================================
 
 def ground_homography(calib_pixels, calib_ground) -> np.ndarray:
@@ -52,13 +49,10 @@ def yellow_mask(bgr: np.ndarray, low, high) -> np.ndarray:
 def ground_lines(mask: np.ndarray, homography: np.ndarray, stride: int = 4, min_area: int = 50) -> list:
     """
     마스크의 노란 덩어리(테이프 한 줄)마다 바닥 좌표 (N, 2) [m] 배열 하나.
+    점은 stride 픽셀마다 하나, min_area 픽셀보다 작은 덩어리는 잡티로 제외.
 
-    덩어리는 원본 해상도에서 나누고, 점은 stride 픽셀마다 하나만 쓴다. min_area 픽셀보다
-    작은 덩어리는 반사나 잡티로 버린다. 지평선 위 픽셀은 차 뒤쪽 좌표로 가서 앞쪽 거리
-    범위에서 걸러진다.
-
-    shortcut: 두 테이프가 화면 먼 쪽에서 한 덩어리로 붙으면 한쪽 선으로 몰린다. 실차
-    화면에서 그렇게 보이면 view_max_m보다 위쪽 행을 마스크에서 지운 뒤 나눈다.
+    shortcut: 두 테이프가 화면 먼 쪽에서 한 덩어리로 붙으면 한쪽 선으로 몰림.
+    그런 경우가 생기면 view_max_m보다 위쪽 행을 마스크에서 지운 뒤 나누기.
     """
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     sampled = labels[::stride, ::stride]
@@ -74,7 +68,7 @@ def ground_lines(mask: np.ndarray, homography: np.ndarray, stride: int = 4, min_
 
 
 def center_y(center: np.ndarray, x):
-    """중앙선 점들에서 앞 x [m]의 y. 차에서 멀어지는 동안의 점만 쓴다 (커브에서 옆으로 도는 뒷부분은 x로 못 찾는다)."""
+    """중앙선에서 앞 x [m]의 y. x가 커지는 앞부분만 사용 (커브에서 옆으로 도는 뒷부분은 x로 못 찾음)."""
     turn = np.flatnonzero(np.diff(center[:, 0]) <= 0)
     near = center[:turn[0] + 1] if len(turn) else center
     return np.interp(x, near[:, 0], near[:, 1])
@@ -84,9 +78,8 @@ def tape_path(points: np.ndarray, step: float = 0.05) -> np.ndarray:
     """
     테이프 한 줄의 점들 → 차에 가까운 끝부터 테이프를 따라 약 step 간격으로 늘어선 점 (M, 2).
 
-    점을 step 칸으로 묶고, 이웃 칸을 따라 한쪽 끝에서 몇 칸째인지 세어 같은 칸째끼리 평균한다 (테이프 폭 방향이
-    한 점으로 모인다). 끝은 아무 칸에서 가장 먼 칸이고, 두 끝 중 차에 가까운 쪽에서 센다. 서로 이어진 칸이 가장 많은
-    무리만 쓴다 (차에 가까운 무리를 쓰면 범퍼 앞 작은 노란 조각이 차선을 대신했다, 2026-12-03 CCW_9 bag).
+    점을 step 칸으로 묶고, 한쪽 끝에서 이웃 칸을 따라 몇 칸째인지 세어 같은 칸째끼리 평균 (테이프 폭 방향이 한 점으로).
+    서로 이어진 칸이 가장 많은 무리만 사용 (범퍼 앞 작은 노란 조각 제외).
     """
     _, inverse = np.unique(np.floor(points / step).astype(int), axis=0, return_inverse=True)
     inverse = inverse.ravel()
@@ -118,18 +111,15 @@ def tape_path(points: np.ndarray, step: float = 0.05) -> np.ndarray:
 def fit_center(lines: list, previous: np.ndarray, lane_width_m: float, view_range, min_points: int = 20,
                steady: bool = True):
     """
-    테이프 덩어리들로 차선 중앙선을 만든다. 중앙선 = 차에 가까운 쪽부터 늘어선 점 (N, 2). 못 만들면 None.
+    테이프 덩어리들 → 차선 중앙선 (차에 가까운 쪽부터 늘어선 점 (N, 2)). 못 만들면 None.
 
-    덩어리마다 테이프를 따라 줄 세운다 (tape_path). 차에 가까운 끝이 직전 중앙선의 왼쪽인지 오른쪽인지로 좌/우 선을
-    나눈다. 점 하나하나를 나누면 커브의 먼 쪽에서 오른쪽 선이 y > 0으로 넘어와 왼쪽으로 잘못 나뉘지만, 가까운 끝은
-    커브에서도 제 쪽에 있다. 그 끝이 중앙선에서 차선 폭보다 멀면 차선 밖 물체로 본다. 가까운 끝이 이미 나눈 테이프의
-    먼 끝에서 차선 폭 절반 안이면 그 테이프가 이어진 것이다 (급한 커브에서 꺾이는 곳의 마스크가 끊겨, 차 앞을
-    가로지르는 바깥 테이프 조각이 따로 잡히고 가까운 끝이 차 정면에 온다).
-
-    테이프 점마다 테이프에 직각으로 차선 폭 절반만큼 안쪽으로 옮긴 점이 중앙선 후보다. y = f(x) 곡선 하나로 맞추면
-    차 앞을 옆으로 가로지르는 커브 바깥 테이프를 나타낼 수 없어 중앙선이 반대로 나왔다 (2026-12-03 CCW_9, CCW_10
-    bag: 왼쪽 커브에서 오른쪽으로 꺾어 테이프를 넘었다). 커브 안쪽 모서리에서 같은 쪽 테이프에 차선 폭 절반보다
-    가까워진 후보는 버리고, 남은 후보를 다시 줄 세운다 (좌/우 후보가 겹치는 곳은 평균된다).
+    1. 덩어리마다 테이프를 따라 줄 세움 (tape_path)
+    2. 좌/우 구분: 차에 가까운 끝이 직전 중앙선의 왼쪽인지 오른쪽인지 (커브 먼 쪽에서도 가까운 끝은 제 쪽에 있음).
+       중앙선에서 차선 폭보다 멀면 차선 밖 물체로 제외. 이미 나눈 테이프의 먼 끝에서 차선 폭 절반 안이면
+       같은 테이프가 이어진 것 (급커브에서 마스크가 끊긴 경우)
+    3. 테이프 점마다 테이프에 수직으로 차선 폭 절반만큼 안쪽으로 옮긴 점이 중앙선 후보.
+       y = f(x) 곡선 하나로는 차 앞을 가로지르는 커브 바깥 테이프를 표현할 수 없어 이 방식 사용.
+       같은 쪽 테이프에 너무 가까운 후보(커브 안쪽 모서리)는 제외하고 다시 줄 세움
     """
     half = lane_width_m / 2
     paths = []
@@ -138,7 +128,7 @@ def fit_center(lines: list, previous: np.ndarray, lane_width_m: float, view_rang
         keep = np.isfinite(x) & np.isfinite(y) & (x > view_range[0]) & (x < view_range[1])
         if np.count_nonzero(keep) >= min_points:
             path = tape_path(points[keep])
-            # 15 cm보다 짧은 조각은 방향을 알 수 없다. 범퍼 앞 조각이 옆 테이프의 좌/우를 바꿔 조향이 튀었다 (CCW_9 bag)
+            # 15 cm보다 짧은 조각은 방향을 알 수 없어 제외
             if np.hypot(*np.diff(path, axis=0).T).sum() >= 0.15:
                 paths.append(path)
 
@@ -146,7 +136,7 @@ def fit_center(lines: list, previous: np.ndarray, lane_width_m: float, view_rang
     for path in sorted(paths, key=lambda p: np.hypot(*p[0])):
         gap, sign = min(((np.hypot(*(path[0] - t[-1])), s) for t, s in sided), default=(np.inf, 0))
         if gap > half:
-            # 직전 중앙선이 한 번 튀면 바깥 테이프를 반대쪽 선으로 보고 거꾸로 꺾는다 (2026-12-03 B_4). 차 앞 0.15 m 안으로 묶는다
+            # steady: 기준을 차 앞 ±0.15 m로 제한 (직전 중앙선이 한 번 튀어도 좌/우가 뒤집히지 않게)
             reference = center_y(previous, path[0, 0])
             offset = path[0, 1] - (np.clip(reference, -0.15, 0.15) if steady else reference)
             if abs(offset) > lane_width_m:
@@ -164,7 +154,7 @@ def fit_center(lines: list, previous: np.ndarray, lane_width_m: float, view_rang
         gap = center[:, None] - same_side[None]
         candidates.append(center[np.hypot(gap[..., 0], gap[..., 1]).min(axis=1) > 0.9 * half])
     center = np.vstack(candidates) if candidates else np.empty((0, 2))
-    # tape_path가 낸 점은 약 0.1 m 간격이라 그 간격으로 다시 줄 세운다
+    # 좌/우 후보를 합쳐 0.1 m 간격으로 다시 줄 세움
     return tape_path(center, step=0.1) if len(center) else None
 
 
@@ -183,7 +173,7 @@ def detect_center(bgr, homography, previous, p, model=None, start_m=0.0) -> np.n
     mask = model.mask(bgr) if model else yellow_mask(bgr, p['hsv_low'], p['hsv_high'])
     lines = ground_lines(mask, homography, p['mask_stride_px'], p['min_blob_area_px'])
     if start_m and tape_length(lines, (p['view_min_m'], p['view_max_m'])) < start_m:
-        return None                 # 라이다 구간에 붙은 짧은 테이프 조각
+        return None                 # 라이다 구간의 짧은 테이프 조각
     return fit_center(lines, previous, p['lane_width_m'], (p['view_min_m'], p['view_max_m']),
                       p['min_lane_points'], p.get('steady_center', True))
 
@@ -193,7 +183,7 @@ def detect_center(bgr, homography, previous, p, model=None, start_m=0.0) -> np.n
 # =====================================================================
 
 PARAMS = {
-    'hsv_low': [18, 50, 120],      # 수업(IRCV 3주차) 실제 테이프 값
+    'hsv_low': [18, 50, 120],      # 기본값 = 수업(IRCV 3주차) 테이프. 시연장 값은 config/lane_detection.yaml
     'hsv_high': [36, 255, 255],
     'model_path': '',
     'calib_pixels': [0.0] * 8,
@@ -204,10 +194,10 @@ PARAMS = {
     'mask_stride_px': 4,
     'min_blob_area_px': 50,
     'min_lane_points': 20,
-    'steady_center': True,         # 중앙선이 튀어도 테이프 좌우를 안 뒤집는다. race.launch.py direction:=cw는 끈다 (B_2 설정)
+    'steady_center': True,         # 좌/우 구분 기준을 차 앞 ±0.15 m로 제한 (direction:=cw는 끔)
     'path_points': 20,
     'lost_reset_s': 0.5,
-    'start_tape_m': 0.10,          # 새로 차선을 잡을 때는 테이프가 이보다 길어야 한다 (카메라 구간 시작 조건)
+    'start_tape_m': 0.10,          # 차선을 새로 잡을 때 필요한 최소 테이프 길이 [m]
 }
 
 
@@ -232,13 +222,13 @@ class LaneDetectionNode(Node):
         now_s = self.get_clock().now().nanoseconds * 1e-9
         start = self.last_found_s is None or now_s - self.last_found_s > self.p['lost_reset_s']
         if start:
-            self.center = STRAIGHT      # 오래 놓쳤으면 정면 기준으로 다시 나눈다
+            self.center = STRAIGHT      # 오래 놓쳤으면 정면 기준으로 다시 구분
         center = detect_center(self.bridge.imgmsg_to_cv2(msg, 'bgr8'), self.homography, self.center, self.p, self.model,
                                self.p['start_tape_m'] if start else 0.0)
         if center is None:
             return
         self.center, self.last_found_s = center, now_s
-        # 중앙선을 따라 같은 간격으로 path_points개 (보인 테이프 범위만, 앞으로 늘이지 않는다)
+        # 중앙선을 따라 같은 간격으로 path_points개 (보인 범위만, 연장 없음)
         along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(center, axis=0).T))])
         at = np.linspace(0.0, along[-1], self.p['path_points'])
         path = Path()
@@ -254,10 +244,7 @@ class LaneDetectionNode(Node):
 
 
 def declare_params(node: Node, defaults: dict) -> dict:
-    """
-    파라미터를 dynamic typing으로 선언하고 기본값 타입으로 바꿔 dict로 돌려준다.
-    yaml에 2.0 대신 2를 써도 '타입이 다르다'며 노드가 죽지 않게 하려는 것이다.
-    """
+    """파라미터 선언 후 기본값 타입으로 변환한 dict 반환 (yaml에 2.0 대신 2를 써도 됨)."""
     out = {}
     for name, default in defaults.items():
         value = node.declare_parameter(name, default, ParameterDescriptor(dynamic_typing=True)).value

@@ -1,6 +1,6 @@
 # 보정
 
-> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정** · [계획](plan.md)
+> 문서 안내: [README](../README.md) · [기여 규칙](../CONTRIBUTING.md) · **보정**
 
 실차에서 한 번씩 재야 하는 값이다. 잰 값은 yaml 주석에 날짜와 함께 적는다.
 
@@ -72,7 +72,7 @@ cd ~/F1tenth_course_project && git pull   # 시작 전에 최신 값을 받는�
 | 1 | `f110 vesc_config:=$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml` (드라이버. 계속 켜 둔다) |
 | 2 | 명령 보내기 (1.5의 `ros2 topic pub`) |
 | 3 | 확인 (`ros2 topic echo`, `ros2 param get`) |
-| 4 | odom 노드 (10단계와 주행 때. 계속 켜 둔다): `source ~/f1tenth_ws/install/setup.bash && python3 ~/F1tenth_course_project/localization/f1_localization/f1_localization/vesc_odom_node.py --ros-args --params-file ~/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml` |
+| 4 | odom 노드 (10단계와 주행 때. 계속 켜 둔다): `source ~/f1tenth_ws/install/setup.bash && python3 ~/F1tenth_course_project/odometry/f1_odometry/f1_odometry/vesc_odom_node.py --ros-args --params-file ~/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml` |
 
 터미널 2, 3은 먼저 `source ~/f1tenth_ws/install/setup.bash`를 한다. `race.launch.py`는 띄우지 않는다.
 시작할 때 지금 쓰는 값이 파일과 같은지 본다:
@@ -258,11 +258,10 @@ EOF
 | 받는 곳 | 고칠 것 | 영역 |
 | --- | --- | --- |
 | `control/gap_follow/reactive_node.py` | `steering_to_servo_gain`, `steering_to_servo_offset`, `servo_min`, `servo_max` (`vesc.yaml`과 같은 네 값). L이 다르면 `self.wheelbase` | 제어 |
-| `control/wall_follow/wall_follow_node.py` | `max_left_steering` = δ_left, `max_right_steering` = δ_right (7단계 값, 줄 끝 주석도) | 제어 |
 | `bringup/f1_bringup/config/vehicle.yaml` | L이 다르면 `wheelbase_m` (날짜와 함께) | 실행 |
 | `f1_control` 노드 | 없음. 조향을 자르지 않고 VESC가 자른다 | |
 
-- 제어 코드를 고치면 `control/gap_follow/test/sim_regression.py`를 다시 돌려 결과를 PR에 적는다 ([기여 규칙](../CONTRIBUTING.md) 4장).
+- 제어 코드를 고치면 `tools/sim_regression.py`를 다시 돌려 결과를 PR에 적는다 ([기여 규칙](../CONTRIBUTING.md) 4장).
 
 ### 1.7 문제가 생겼을 때
 
@@ -271,7 +270,7 @@ EOF
 | 바퀴가 왼쪽 끝까지 꺾인다 | `steering_angle`에 서보 값(0.53…)을 넣었다 | `steering_angle`은 rad. 직진은 `0.0` |
 | 명령을 넣어도 안 움직인다 | RB를 안 누름, 터미널 2 명령이 꺼짐, f110이 꺼짐 | 셋을 확인한다. 서보는 마지막 위치에 머문다 |
 | RB를 눌러도 안 움직인다 (`/commands/servo/position`이 안 나온다) | 조이스틱 동글을 안 꽂았거나 패드가 꺼졌다. `/dev/input/js0`이 없으면 RB 락이 안 풀린다 (2026-11-22에 겪음) | 동글을 꽂고 패드 뒤 스위치 X, 가운데 버튼으로 켠다. `ls /dev/input/js0` → `ros2 topic echo /joy --once`에서 RB를 누르면 `buttons`의 6번째(인덱스 5)가 1. joy 노드는 1초마다 다시 열어서 f110을 다시 띄우지 않아도 된다 |
-| 바퀴는 앞으로 도는데 odom 속도(`linear.x`)가 −다 | f1tenth_system `vesc_ackermann/src/vesc_to_odom.cpp`가 `-state->state.speed`로 부호를 뒤집었다 (2026-11-22에 겪음) | `speed_to_erpm_gain` 부호로는 못 고친다 (명령과 odom이 늘 반대가 된다). f1tenth_system은 부트캠프 공용 저장소라 고치지 않는다 (Jetson 로컬에도 적용하지 않는다, 2026-11-22. 18:21에 한 번 적용했다가 18:44에 되돌리고 `vesc_ackermann`을 다시 빌드했다). `-`를 뺀 패치는 Jetson `~/f1tenth_system_backup_1122/`에 있다 (적용 안 함). **2026-11-26 해결**: 코스 저장소의 `vesc_odom_node`(`localization/f1_localization`)가 부호를 맞춘 `/odom_corrected`와 TF를 낸다. f1tenth_system의 `/odom`은 쓰지 않고 그 TF는 `vesc.yaml`에서 껐다 |
+| 바퀴는 앞으로 도는데 odom 속도(`linear.x`)가 −다 | f1tenth_system `vesc_ackermann/src/vesc_to_odom.cpp`가 `-state->state.speed`로 부호를 뒤집었다 (2026-11-22에 겪음) | `speed_to_erpm_gain` 부호로는 못 고친다 (명령과 odom이 늘 반대가 된다). f1tenth_system은 부트캠프 공용 저장소라 고치지 않는다 (Jetson 로컬에도 적용하지 않는다, 2026-11-22. 18:21에 한 번 적용했다가 18:44에 되돌리고 `vesc_ackermann`을 다시 빌드했다). `-`를 뺀 패치는 Jetson `~/f1tenth_system_backup_1122/`에 있다 (적용 안 함). **2026-11-26 해결**: 코스 저장소의 `vesc_odom_node`(`odometry/f1_odometry`)가 부호를 맞춘 `/odom_corrected`와 TF를 낸다. f1tenth_system의 `/odom`은 쓰지 않고 그 TF는 `vesc.yaml`에서 껐다 |
 | 서보 직접 명령으로 주행을 안 한다 | 서보만 움직이는 명령이다 | 주행은 `/drive`에 `speed`를 준다 |
 | yaml을 고쳤는데 그대로다 | f110을 다시 안 띄움, `vesc_config:=` 옵션을 빠뜨림 (빠뜨리면 f1tenth_system 설치본의 다른 값을 쓴다) | `ros2 param get`(1.4)으로 지금 값을 본다 |
 | `f110: command not found` | 노트북에서 쳤다, 또는 SSH 한 줄 실행이라 alias가 없다 | Jetson에 SSH로 들어가서 친다. 한 줄로 할 때는 `ssh -t <사용자>@<차 IP> 'bash -ic "f110 vesc_config:=\$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml"'` |
@@ -338,10 +337,9 @@ ros2 bag record -o ~/bags/steer_cal_$(date +%m%d_%H%M) \
   2. 10단계: 11-29 완료 처리 (11-26 두 바퀴 기준, 1.9). `/odom_corrected`로 한 바퀴 확인은 안 했다.
      지금 odom은 `lane_follow` 지연 보정만 쓴다 (11-29 위치추정을 뺐다, `351daa9`). odom을 더 쓰게 되면 그때 좌우 한 바퀴씩 다시 본다
   3. 5단계 줄자 확인 (선택): 5 m 직진 한 번으로 `/odom_corrected` 거리가 줄자의 3% 안인지. erpm 5583은 원 둘레에서 계산한 값이다
-  4. 오른쪽 끝 원 (`steering_angle: -1.0, speed: 1.0`) 지름 → 실제 δ_right. 11-23 0.2857 rad와 11-26 측정이 안 맞아서 다시 잰다. 결과를 `wall_follow_node.py` δ_right에 반영
-  5. 11단계 마무리: 시뮬이 있는 PC에서 `control/gap_follow/test/sim_regression.py`를 돌려 결과를 적는다 (코드 값은 11-26에 반영함)
-  - 11단계 몫 (11-26 반영함): `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94),
-    `wall_follow_node.py` δ. 제어 코드를 고치면
+  4. 오른쪽 끝 원 (`steering_angle: -1.0, speed: 1.0`) 지름 → 실제 δ_right. 11-23 0.2857 rad와 11-26 측정이 안 맞아서 다시 잰다
+  5. 11단계 마무리: 시뮬이 있는 PC에서 `tools/sim_regression.py`를 돌려 결과를 적는다 (코드 값은 11-26에 반영함)
+  - 11단계 몫 (11-26 반영함): `reactive_node.py` 서보 네 값 (−0.80, 0.53285, 0.341, 0.94). 제어 코드를 고치면
     `sim_regression.py` 결과를 적는다 (테스트 맵과 출발점은 `~/f1sim_C`에 있다. 11-23 노트북에는 없어서 못 돌렸다).
   - odom을 쓰는 곳: `race.launch.py`(car의 `lane_follow`)는 `/odom_corrected`로 연결했다. `camera:=true`로 띄울 때 odom 노드도 떠 있어야 한다.
 - 11-24 f110은 22:43에 `vesc_config:=`로 한 번만 띄웠고 `Out-of-sync` 없었다. 배터리 11.0 V. 왼쪽 원 주행 중 서보 명령은 −0.877로 계산돼 0.31로 잘렸다 (로그 948회).
@@ -380,7 +378,7 @@ Battery Current Max Regen −60 A. 9월 백업 값은 −60, 130, True, 60, −2
 LiDAR 위치는 `vehicle.yaml`의 `lidar_x`로 알고 있으므로 같은 extrinsic으로 카메라와 LiDAR의 관계도 정해진다.
 
 > **지금 코드는 아직 호모그래피다.** `lane_detection_node`를 extrinsic 투영으로 바꾸는 일과 extrinsic 계산 도구는
-> 인지 담당 할 일이다 (README 8장). 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
+> 인지 담당 할 일이다. 바뀌기 전까지는 아래 "임시: 호모그래피"로 돌린다.
 
 1. **장착**: 우리 차는 캠 마운트 v3(LiDAR 위, 카메라 받침 25°)를 쓴다. **2026-11-27 지금은 아래로 15°** (사용자 확인, 2.1). 설계상 렌즈는 바닥에서 약 0.24 m,
    아래로 25°다 (`vehicle.yaml` 가정값). 수업 차(높이 약 0.18 m, pitch 약 −4°로 거의 수평)보다 아래를 봐서
@@ -446,14 +444,14 @@ calib_ground: [x1, y1, x2, y2, x3, y3, x4, y4]     # 같은 꼭짓점 순서
 | extrinsic | **완료 (11-29)** | `vehicle.yaml`: x 0.252, y −0.011, z 0.222 m, roll −1.70°, pitch 16.23°, **yaw −2.58° (오른쪽으로 2.6°)**. 상자 3곳 10점, 재투영 오차 중간값 6.8 px, 최대 8.9 px. 7점 → 10점에서 위치 1.2 cm, 각도 0.5° 안으로 바뀜 |
 | 바닥 보정 (`lane_detection.yaml`) | 채움 (11-29) | `calib_pixels`/`calib_ground`를 extrinsic으로 계산 (줄자 아님), `view_min_m` 0.35 → 0.60 |
 
-**extrinsic 하는 법 (상자 방법, `perception/f1_perception/f1_perception/lidar_camera_calib.py`)**.
+**extrinsic 하는 법 (상자 방법, `tools/lidar_camera_calib.py`)**.
 위 3번의 줄자 대신, LiDAR가 바닥에 세운 상자의 세로 모서리 (x, y)를 재고 영상에서 그 모서리의 바닥 접점을 골라
 solvePnP로 'LiDAR 바로 아래 바닥' 기준 카메라 자세를 구한다. LiDAR 높이 가정값이 필요 없고 카메라–LiDAR 관계를 바로 잰다.
 
 1. 준비: 카메라와 LiDAR만 띄운다 (`ydlidar_ros2_driver_node` + f1tenth_stack `sensors.yaml`, f110은 끈다). 상자는 LiDAR 평면(약 0.17 m)보다
    높은 **골판지 상자** (11-27 낮은 상자는 스캔에 안 잡혔다. 11-29 **검은 상자는 LiDAR 빛을 먹어 한쪽 면이 빠져 모서리가 틀렸다**).
    상자 높이는 몰라도 된다 (`--box-height`를 주면 윗꼭짓점도 쓴다). **배경을 찍은 뒤 끝날 때까지 차를 움직이지 않는다.**
-2. `cd ~/wall_follow/src/f1tenth_wall_gap_follow/perception/f1_perception/f1_perception` → `python3 lidar_camera_calib.py capture bg`.
+2. `cd ~/wall_follow/src/f1tenth_wall_gap_follow/tools` → `python3 lidar_camera_calib.py capture bg`.
    상자가 있어도 되지만, 그 상자 **바로 뒤 방향**은 이후에 새 상자가 안 잡힌다 (배경보다 가까워진 빔만 상자로 본다).
 3. 상자 여러 개를 앞 0.5~2 m, 화면 왼쪽·오른쪽에 퍼뜨려 놓고 (30~45° 비스듬히) 장면마다
    `capture p1` → `corners p1 --all` (`p1_corners.png`에 모서리 번호와 대략 위치) →
@@ -465,7 +463,7 @@ solvePnP로 'LiDAR 바로 아래 바닥' 기준 카메라 자세를 구한다. L
 
 **남은 일**
 - LiDAR 높이(`vehicle.yaml` `lidar_z_m` 0.174, 가정값)를 줄자로 잰다. 카메라 자세는 바닥 기준이라 상관없지만 LiDAR 기준 카메라 높이에 쓴다.
-- `lane_detection_node`를 호모그래피에서 내부값 + extrinsic 투영으로 바꾸면 화면 가장자리 왜곡 오차(호모그래피 최대 6~24 cm)가 없어진다 (인지, README 8장).
+- `lane_detection_node`를 호모그래피에서 내부값 + extrinsic 투영으로 바꾸면 화면 가장자리 왜곡 오차(호모그래피 최대 6~24 cm)가 없어진다 (인지).
 - 확인 (위 4번): 차선 가운데서 `lane_center` y가 0 근처, 차를 옆으로 10 cm 옮기면 0.1 근처.
 
 ## 3. 노란색 범위 (HSV)

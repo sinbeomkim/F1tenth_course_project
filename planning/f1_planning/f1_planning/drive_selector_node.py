@@ -1,31 +1,26 @@
 #!/usr/bin/env python3
 """
-판단: 제어 노드 둘의 명령 중 지금 쓸 것 하나를 골라 /drive로 보낸다.
+판단: 제어 명령 둘(gap follow, 차선 추종) 중 지금 쓸 하나를 골라 /drive로 전달.
 
 입력   /scan                      sensor_msgs/LaserScan        카메라 구간 판단 (양옆 벽)
        /perception/lane_center    nav_msgs/Path                차선이 보이는지
        /control/gap_drive         ackermann_msgs/AckermannDriveStamped   gap follow
-       /control/lane_drive        〃                           차선 추종 (차선이 보일 때만 낸다)
-출력   /drive                     〃                           차(실차 mux의 navigation 입력, 시뮬 bridge)
+       /control/lane_drive        〃                           차선 추종 (차선이 보일 때만)
+출력   /drive                     〃                           차 (실차 mux의 navigation 입력, 시뮬 bridge)
        /planning/drive_mode       std_msgs/String              gap / lane / stop
 
-고르는 규칙 (select)
-    라이다 구간  : gap follow → 없으면 정지
-    카메라 구간  : 차선 추종 → 없으면 정지. 벽이 없는 곳에서 gap follow는 넓은 빈 공간으로
-                   차를 끌고 가기 때문에 카메라 구간에서는 쓰지 않는다.
-    카메라 구간 판단 (section_step): 테이프가 lane_enter_s 동안 계속 보이고 옆 벽이 enter_open_sides쪽
-                   이상 비면 들어간다 (0 = 벽은 안 본다). 테이프가 안 보이고 양옆 다 벽인 상태가
-                   switch_hold_s 이어지면 나온다. 들어간 지 exit_walls_after_s가 지나면 테이프가 보여도
-                   양옆 벽만으로 나온다: 출구 테이프가 파이프 입구까지 이어져 차가 벽 사이에 들어가서도
-                   차선 추종이 계속 몰다 벽에 박았다 (2026-12-06 bag, 넘겨받을 때 앞 0.33~0.44 m).
-                   enter_open_sides 1 = 한쪽 벽만 끝나도 넘겨받는다 (2026-12-03~). 2 = 양쪽 다 끝나야
-                   (그 전 규칙). 2면 한쪽 벽이 먼저 끝나는 동안 gap follow가 빈 쪽으로 차를 돌려
-                   차선 밖으로 샜다 (실차). 나오는 규칙(양쪽 다 벽)은 그대로라 들어가고 나오는 기준이 달라
-                   깜빡이지 않는다.
-    속도 상한 (speed_cap_active): 카메라 구간 바로 앞(라이다 구간인데 노란 테이프가 보임)과
-                   카메라 구간에 들어간 뒤 entry_settle_s 동안 속도를 lane_ahead_speed_mps 이하로 자른다.
-                   빠르게 들어가면 넘겨받기 전에 gap follow가 차를 돌리고, 넘겨받은 직후 차선 추종이
-                   자리 잡기 전에 차선을 벗어난다 (실차). lane_ahead_speed_mps가 0이면 끈다.
+명령 선택 (select)
+    라이다 구간: gap follow, 없으면 정지
+    카메라 구간: 차선 추종, 없으면 정지 (벽 없는 곳의 gap follow는 빈 공간 쪽으로 차를 끌고 감)
+
+구간 판단 (section_step)
+    진입: 테이프가 lane_enter_s 동안 계속 보이고 옆 벽이 enter_open_sides쪽 이상 비었을 때 (0 = 벽 확인 안 함)
+    복귀: 테이프가 안 보이고 양옆 벽이 switch_hold_s 동안 이어질 때.
+          진입 exit_walls_after_s 뒤부터는 테이프가 보여도 양옆 벽만으로 복귀 (출구 테이프가 파이프 입구까지 이어짐)
+
+속도 상한 (speed_cap_active)
+    카메라 구간 바로 앞(라이다 구간에서 테이프가 보임)과 진입 후 entry_settle_s 동안 lane_ahead_speed_mps 이하.
+    빠르게 들어가면 넘겨받기 전후에 차선을 벗어남. 0이면 끔.
 """
 
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -37,19 +32,19 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Float32, String
 
 SOURCES = ('gap', 'lane')
 
 
 # =====================================================================
-# 계산 (ROS 없음, test/test_drive_selector.py가 직접 부른다)
+# 계산 (ROS 없음, test/test_drive_selector.py에서 직접 호출)
 # =====================================================================
 
 def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min_points=3) -> tuple:
     """
     LiDAR 옆쪽 띠 안에 벽 점이 있는지 (왼쪽, 오른쪽).
-    띠 = 앞뒤 |x| < along_m, 옆 near_m < |y| < far_m. near_m보다 안쪽은 자기 차체 반사일 수 있어 뺀다.
+    띠 = 앞뒤 |x| < along_m, 옆 near_m < |y| < far_m. near_m 안쪽은 자기 차체 반사일 수 있어 제외.
     """
     r = np.nan_to_num(np.asarray(ranges, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
     a = angle_min + angle_increment * np.arange(len(r))
@@ -62,10 +57,9 @@ def walls_beside(ranges, angle_min, angle_increment, near_m, far_m, along_m, min
 def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_open_sides=2,
                  exit_on_walls=False) -> tuple:
     """
-    카메라 구간 상태 한 스텝. (camera, since_s)를 돌려준다.
-    since_s는 '바꾸고 싶은 상태'가 시작된 시각이다. 차선 조건이 있어야 라이다 구간의 넓은
-    코너를 카메라 구간으로 착각하지 않는다. enter_open_sides = 들어갈 때 비어야 하는 옆 수 (1 또는 2).
-    exit_on_walls = 테이프가 보여도 양옆 벽만으로 나온다 (들어간 뒤 충분히 지났을 때 노드가 켠다).
+    카메라 구간 상태 한 스텝. 반환: (camera, since_s).
+    since_s = 상태를 바꿀 조건이 시작된 시각. enter_open_sides = 진입 때 비어야 하는 옆 수 (0~2).
+    exit_on_walls = 테이프가 보여도 양옆 벽만으로 복귀.
     """
     open_sides = int(not left) + int(not right)
     want = (left and right and (exit_on_walls or not lane_seen)) if camera else (lane_seen and open_sides >= enter_open_sides)
@@ -77,13 +71,14 @@ def section_step(camera, since_s, left, right, lane_seen, now_s, hold_s, enter_o
     return camera, since_s
 
 
-def select(*, camera_section, gap_fresh, lane_ok) -> str:
+def select(*, camera_section, gap_fresh, lane_ok, lane_blocked=False) -> str:
     """
     쓸 명령 'gap' | 'lane' | 'stop'.
     gap_fresh = 최근 gap follow 명령이 있음. lane_ok = 차선이 보이고 차선 추종 명령도 있음.
+    lane_blocked = 회피 경로 위 장애물이 obstacle_stop_m보다 가까움 (창의·도전 전용).
     """
     if camera_section:
-        return 'lane' if lane_ok else 'stop'
+        return 'lane' if lane_ok and not lane_blocked else 'stop'
     return 'gap' if gap_fresh else 'stop'
 
 
@@ -93,8 +88,8 @@ def select(*, camera_section, gap_fresh, lane_ok) -> str:
 
 def speed_cap_active(camera_section, lane_seen, in_section_s, settle_s, cap) -> bool:
     """
-    속도 상한을 걸지. 라이다 구간: 차선이 보이면 (카메라 구간 바로 앞).
-    카메라 구간: 들어간 지 settle_s가 안 됐으면 (차선 추종이 자리 잡는 동안). cap이 0 이하면 끔.
+    속도 상한 적용 여부. 라이다 구간: 차선이 보이면 (카메라 구간 바로 앞).
+    카메라 구간: 진입 후 settle_s 동안. cap이 0 이하면 끔.
     """
     if cap <= 0:
         return False
@@ -121,6 +116,13 @@ PARAMS = {
     'lane_gap_s': 0.15,
     'lane_slow_s': 0.3,
     'lane_enter_s': 0.7,
+    # 창의·도전 (lane_obstacle_node). obstacle_stop_m가 0이면 장애물 처리 전부 끔 (랩 주행)
+    'obstacle_stop_m': 0.0,       # 회피 경로 위 장애물(path_blocked_m)이 LiDAR 앞 이 거리 안이면 정지 [m]
+    'obstacle_slow_m': 2.0,       # 차선 안 장애물(lane_obstacle_m)이 이 거리 안이면 감속 [m]
+    'obstacle_slow_mps': 0.7,     # 회피 중 속도 [m/s]
+    'obstacle_timeout_s': 0.3,
+    'camera_only': False,         # 항상 카메라 구간 (gap follow로 안 넘어감). 창의·도전 전용
+    'obstacle_hold_s': 0.3,       # 장애물이 이 시간 동안 계속 보여야 정지 (덕트 출구의 순간 오인 무시) [s]
     'rate_hz': 50.0,
 }
 
@@ -137,7 +139,7 @@ class DriveSelectorNode(Node):
         self.camera_section, self.since_s = False, None
         self.entered_s = None                        # 카메라 구간에 들어간 시각
         self.mode = None
-        self.limiting = False                        # 카메라 구간 앞 속도 상한이 걸려 있는지 (로그용)
+        self.limiting = False                        # 속도 상한 적용 중 (로그용)
 
         self.pub_drive = self.create_publisher(AckermannDriveStamped, '/drive', 10)
         self.pub_mode = self.create_publisher(String, '/planning/drive_mode', 10)
@@ -148,6 +150,13 @@ class DriveSelectorNode(Node):
                                  lambda msg: setattr(self, 'lane', (msg, self.now_s())), 10)
         self.create_subscription(LaserScan, '/scan', lambda msg: setattr(self, 'scan', msg),
                                  qos_profile_sensor_data)
+        self.obstacle = {'lane': None, 'path': None}  # (장애물 거리, 받은 시각): 차선 안 / 회피 경로 위
+        self.blocked, self.slowing = False, False
+        self.near_since = None                       # 경로 위 장애물이 obstacle_stop_m 안에 보이기 시작한 시각
+        if self.p['obstacle_stop_m'] > 0:
+            for key, topic in (('lane', '/perception/lane_obstacle_m'), ('path', '/perception/path_blocked_m')):
+                self.create_subscription(Float32, topic, lambda msg, k=key: self.obstacle.__setitem__(
+                    k, (msg.data, self.now_s())), 10)
         self.create_timer(1.0 / self.p['rate_hz'], self.run)
 
     def run(self):
@@ -157,7 +166,12 @@ class DriveSelectorNode(Node):
 
         tape_now = self.lane is not None and now_s - self.lane[1] < p['lane_gap_s']    # 끊기지 않고 보이는 중
 
-        if self.scan is not None:
+        # 회피 중에는 구간 유지 (옆을 지나는 장애물을 벽으로 보고 라이다 구간으로 넘어가는 것 방지)
+        avoiding = (p['obstacle_stop_m'] > 0 and self.camera_section
+                    and self.obstacle_within('lane', p['obstacle_slow_m'], now_s))
+        if p['camera_only']:
+            self.camera_section = True
+        elif self.scan is not None and not avoiding:
             s = self.scan
             left, right = walls_beside(s.ranges, s.angle_min, s.angle_increment, p['wall_near_m'],
                                        p['wall_far_m'], p['wall_along_m'], p['wall_min_points'])
@@ -172,14 +186,27 @@ class DriveSelectorNode(Node):
                 self.get_logger().info(f'카메라 구간 진입 (옆 벽 왼쪽 {left}, 오른쪽 {right})' if self.camera_section
                                        else '라이다 구간 복귀')
 
+        near = self.obstacle_within('path', p['obstacle_stop_m'], now_s)
+        self.near_since = (self.near_since or now_s) if near else None
+        blocked = near and now_s - self.near_since >= p['obstacle_hold_s']
+        if blocked != self.blocked:
+            self.get_logger().info(f"비켜 갈 경로 위 장애물 {self.obstacle['path'][0]:.2f} m: 정지" if blocked
+                                   else '경로 위 장애물 없음')
+            self.blocked = blocked
+        slowing = (p['obstacle_stop_m'] > 0 and self.camera_section
+                   and self.obstacle_within('lane', p['obstacle_slow_m'], now_s))
+        if slowing != self.slowing:
+            self.get_logger().info(f"차선 안 장애물: {p['obstacle_slow_mps']} m/s로 비켜 간다" if slowing
+                                   else '차선 안 장애물 지나감')
+            self.slowing = slowing
         mode = select(camera_section=self.camera_section, gap_fresh=fresh['gap'],
-                      lane_ok=lane_seen and fresh['lane'])
+                      lane_ok=lane_seen and fresh['lane'], lane_blocked=blocked)
         if mode != self.mode:
             self.get_logger().info(f'주행 방식: {self.mode} → {mode}')
             self.mode = mode
 
         in_section_s = now_s - self.entered_s if self.entered_s is not None else 0.0
-        # 라이다 구간에서 since_s는 테이프가 계속 보이기 시작한 시각이다 (enter_open_sides 0)
+        # 라이다 구간의 since_s = 테이프가 계속 보이기 시작한 시각 (enter_open_sides 0일 때)
         tape_held = self.since_s is not None and now_s - self.since_s >= p['lane_slow_s']
         limiting = speed_cap_active(self.camera_section, tape_held, in_section_s, p['entry_settle_s'],
                                     p['lane_ahead_speed_mps'])
@@ -192,21 +219,26 @@ class DriveSelectorNode(Node):
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = 'base_link'
         if mode != 'stop':                              # 'stop'이면 조향 0, 속도 0
-            cmd = self.cmd[mode][0].drive               # 받은 메시지는 고치지 않고 값만 옮긴다
+            cmd = self.cmd[mode][0].drive
             out.drive.steering_angle = cmd.steering_angle
             out.drive.steering_angle_velocity = cmd.steering_angle_velocity
-            out.drive.speed = speed_limit(cmd.speed, limiting, p['lane_ahead_speed_mps'])
+            out.drive.speed = speed_limit(speed_limit(cmd.speed, limiting, p['lane_ahead_speed_mps']),
+                                          slowing, p['obstacle_slow_mps'])
             out.drive.acceleration = cmd.acceleration
             out.drive.jerk = cmd.jerk
         self.pub_drive.publish(out)
         self.pub_mode.publish(String(data=mode))
+
+    def obstacle_within(self, key, dist_m, now_s) -> bool:
+        o = self.obstacle[key]
+        return o is not None and now_s - o[1] < self.p['obstacle_timeout_s'] and o[0] < dist_m
 
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
 
 def declare_params(node: Node, defaults: dict) -> dict:
-    """파라미터를 dynamic typing으로 선언하고 기본값 타입으로 바꿔 dict로 돌려준다 (yaml에 2.0 대신 2를 써도 된다)."""
+    """파라미터 선언 후 기본값 타입으로 변환한 dict 반환 (yaml에 2.0 대신 2를 써도 됨)."""
     return {name: type(default)(node.declare_parameter(
         name, default, ParameterDescriptor(dynamic_typing=True)).value) for name, default in defaults.items()}
 

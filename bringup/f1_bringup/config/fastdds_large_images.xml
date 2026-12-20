@@ -1,17 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!--
-  Fast DDS 설정: 같은 컴퓨터 안의 노드끼리 큰 영상을 공유 메모리로 넘긴다.
-  쓰는 법: ROS를 띄우는 모든 터미널에서
+  Fast DDS 설정: 같은 컴퓨터 안 노드끼리 큰 영상을 공유 메모리로 전달.
+  사용: car.launch.py, sim_test.launch.py가 직접 설정. 따로 실행하는 터미널은
       export FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/wall_follow/src/f1tenth_wall_gap_follow/bringup/f1_bringup/config/fastdds_large_images.xml
-  (노트북은 ~/.zshrc의 humble alias, Jetson은 ~/.bashrc. README 4장)
+  (README 4.1)
 
-  왜: 기본 설정에서는 1920x1200 영상이 UDP 조각으로 나뉘어 가다 버려진다. 2026-11-21 이 노트북에서
-  20 Hz로 잰 결과 bgr8(6.9 MB)은 40% 손실(연속 최대 10장 = 0.5 s, 차선 추종이 끊기는 시간),
-  실차와 같은 bayer(2.3 MB, 37 Hz)는 20% 손실. 이 설정으로 둘 다 0%, 지연은 그대로(중앙값 5~12 ms).
+  이유: 기본 설정에서는 1920x1200 영상이 UDP 조각으로 나뉘어 가다 버려짐 (측정 손실 20~40%, 이 설정으로 0%).
 
-  shm_big  같은 컴퓨터 안: 공유 메모리. 조각 32 MB (기본 512 KB면 큰 영상은 UDP로 간다).
-           노드 하나가 /dev/shm에 이만큼 잡는다.
-  udp      다른 컴퓨터(노트북 RViz <-> Jetson): 기존처럼 UDP. 아래에서 기본 통신을 끄기 때문에 다시 넣는다.
+  shm_big  같은 컴퓨터 안: 공유 메모리, 조각 32 MB (기본 512 KB면 큰 영상은 UDP로 감)
+  udp      다른 컴퓨터(노트북 RViz <-> Jetson): UDP. 아래에서 기본 통신을 끄기 때문에 다시 추가
 -->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <transport_descriptors>

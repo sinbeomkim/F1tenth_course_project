@@ -1,23 +1,18 @@
-# F1TENTH 차량 상수 (Traxxas Slash 4x4 Premium, VESC MkVI, Jetson Orin Nano). 우리 노드는 launch에서 이 파일을 받는다.
-# 예외: gap_follow, wall_follow(수업 시작 코드)는 아직 노드 안에 같은 값이 있고, VESC 드라이버는 vesc.yaml의 wheelbase를 읽는다.
-# 여기를 바꾸면 그쪽도 맞춘다.
-# 좌표 기준: base_link = 뒷바퀴 축 중심 (x 앞, y 왼쪽). 조향 한계는 여기 없다 (vesc.yaml의 servo_min/max로 VESC가 자른다, docs/calibration.md).
+# F1TENTH 차량 상수 (Traxxas Slash 4x4 Premium, VESC MkVI, Jetson Orin Nano). launch에서 각 노드에 전달.
+# 같은 값이 gap_follow(reactive_node.py)와 vesc.yaml(wheelbase)에도 있으니 바꿀 때 함께 수정.
+# 좌표: base_link = 뒷바퀴 축 중심, x 앞, y 왼쪽. 조향 한계는 vesc.yaml의 servo_min/max.
 /**:
   ros__parameters:
-    wheelbase_m: 0.324    # 축거. 2026-11-22 실차 줄자 실측 (왼쪽 323.5, 오른쪽 325.0 mm 평균). 시뮬 sim.yaml lf + lr = 0.3302
-    car_width_m: 0.31     # 차폭. 시뮬 sim.yaml width. 확인 필요: 실차 줄자 측정
-    lidar_x_m: 0.275      # 뒤축 → LiDAR 전방 거리. 실차 bringup TF 기본값은 0.27
-    # 바닥 → LiDAR 스캔 높이. 읽는 노드는 없다 (2D). 덕트 파이프 꼭대기보다 3~5 cm 이상 낮아야 파이프가 보인다.
-    # 가정값: 데크 윗면 0.11 m(차량조립 PDF 15쪽 사진 추정, 확인 필요) + 캠 마운트 v3 판 0.008 + YDLIDAR TEA 발광 높이 0.0564
-    lidar_z_m: 0.174
-    cog_x_m: 0.17145      # 뒤축 → 무게중심 전방 거리 (시뮬 lr). 시뮬 odom이 이 점을 낸다
-    # 카메라 장착 (extrinsic). 2026-11-29 상자 방법으로 잼 (docs/calibration.md 2.1, lidar_camera_calib.py):
-    # LiDAR가 잰 상자 모서리 10개와 영상의 바닥 접점, 재투영 오차 중간값 6.8 px. LiDAR 바로 아래 바닥 기준으로
-    # 구한 값에 lidar_x_m을 더했다 (lidar_x_m이 바뀌면 camera_x_m도 같이 바꾼다). 지금은 시뮬 가상 카메라가
-    # x, z, pitch만 읽는다. y, roll, yaw는 실차 extrinsic 투영(남은 일)용. 카메라가 조금이라도 움직이면 다시 잰다.
-    camera_x_m: 0.252     # 뒤축 → 카메라 전방 거리 (LiDAR보다 2.3 cm 뒤)
-    camera_y_m: -0.011    # 왼쪽 + (오른쪽 1.1 cm)
-    camera_z_m: 0.222     # 바닥 → 카메라 높이
+    wheelbase_m: 0.324    # 축거 [m], 실차 실측
+    car_width_m: 0.31     # 차폭 [m]
+    lidar_x_m: 0.275      # 뒤축 → LiDAR 전방 거리 [m]
+    lidar_z_m: 0.174      # 바닥 → LiDAR 스캔 높이 [m] (추정값). lane_obstacle_node가 LiDAR 점을 영상에 투영할 때 사용
+    cog_x_m: 0.17145      # 뒤축 → 무게중심 [m] (시뮬 odom 기준점)
+    # 카메라 extrinsic: 상자 방법으로 측정 (tools/lidar_camera_calib.py, docs/calibration.md 2.1, 재투영 오차 중간값 6.8 px).
+    # 시뮬 가상 카메라와 lane_obstacle_node가 사용. lane_detection.yaml 바닥 보정점도 이 값으로 계산. 카메라가 움직이면 다시 측정
+    camera_x_m: 0.252     # 뒤축 → 카메라 전방 거리 [m]
+    camera_y_m: -0.011    # 왼쪽 + [m]
+    camera_z_m: 0.222     # 바닥 → 카메라 높이 [m]
     camera_roll_deg: -1.70
-    camera_pitch_deg: 16.23 # 아래로 숙인 각도 (+ = 아래). 사용자가 15°로 숙인 마운트
-    camera_yaw_deg: -2.58   # 왼쪽 + (오른쪽으로 2.6° 돌아가 있다)
+    camera_pitch_deg: 16.23 # 아래로 숙인 각도 (+ = 아래)
+    camera_yaw_deg: -2.58   # 왼쪽 +

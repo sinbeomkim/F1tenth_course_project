@@ -5,7 +5,7 @@
 테이프는 덕트와 같은 폭으로 덕트 끝에 이어진다 (자공실 최종 시연 안내 5쪽 트랙 그림. 폭 숫자는 안내에 없다).
 라이다 구간 박스 3개: A 벽에 붙음, B 벽과의 틈이 차폭보다 좁음(반대쪽으로 지나야 함), C 통로 한가운데.
 
-    cd resources/maps/sim && python3 make_demo_track.py .
+    cd tools/sim && python3 make_demo_track.py .
     # demo_track.png/.yaml        시뮬 + RViz 맵 (sim.yaml map_path)
     # demo_track_floor.png/.yaml  가상 카메라용 컬러 바닥 그림 (race.launch.py sim_floor:=)
     # demo_track_preview.png      한눈에 보는 그림
@@ -47,7 +47,7 @@ CONTROL = [(-5.0, 0.0), (0.0, 0.0), (5.0, 0.0), (7.6, 0.9), (8.7, 3.0), (8.4, 5.
            (7.0, 7.1), (4.8, 7.6), (2.4, 7.5), (0.6, 6.7), (-1.2, 6.8), (-3.2, 7.6),
            (-5.6, 7.3), (-7.4, 5.8), (-7.8, 3.6), (-7.1, 1.2)]
 DS = 0.02               # 중심선 점 간격 [m]
-VEHICLE_YAML = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../bringup/f1_bringup/config/vehicle.yaml')
+VEHICLE_YAML = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bringup/f1_bringup/config/vehicle.yaml')
 
 # 박스: (이름, 한 바퀴 중 위치 비율, 중심선에서 왼쪽(+) 오프셋 [m])
 HALF = CORRIDOR_W / 2

@@ -1,6 +1,6 @@
 from setuptools import find_packages, setup
 
-package_name = 'f1_localization'
+package_name = 'f1_odometry'
 
 setup(
     name=package_name,
@@ -19,7 +19,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'vesc_odom_node = f1_localization.vesc_odom_node:main',
+            'vesc_odom_node = f1_odometry.vesc_odom_node:main',
         ],
     },
 )

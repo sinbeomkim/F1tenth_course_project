@@ -1,4 +1,4 @@
-"""반시계 방향 실차 주행. 카메라 구간 설정만 다르고 나머지와 인자는 car.launch.py와 같다.
+"""반시계 방향 실차 주행 (속도 등 인자 시험용). 인자는 car.launch.py와 같음.
 
     ros2 launch f1_bringup car-CCW.launch.py record:=이름
 """

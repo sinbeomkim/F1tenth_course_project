@@ -3,7 +3,7 @@
 
     python3 make_run_video.py <기록 csv> <출력 mp4> [--laps 3]
 
-주행 중에 화면을 녹화하면 CPU를 나눠 써서 주행이 흔들린다 (2026-11-22 시뮬에서 확인). 그래서 주행은 녹화 없이
+주행 중에 화면을 녹화하면 CPU를 나눠 써서 주행이 흔들린다. 그래서 주행은 녹화 없이
 기록만 하고, 영상은 끝난 뒤 기록으로 그린다.
     왼쪽   위에서 본 트랙 (demo_track_floor.png), 차, 지나온 길 (색 = 주행 방식: gap 초록, 차선 주황, 정지 빨강)
     오른쪽 기록된 위치에서 가상 카메라 화면을 다시 그리고 차선 인식(detect_center)을 다시 돌린 결과 (빨간 선 = 중앙선)
@@ -25,7 +25,7 @@ from f1_perception.lane_detection_node import PARAMS, STRAIGHT, detect_center, g
 from f1_perception.sim_camera_node import (  # noqa: E402
     CALIB_GROUND, base_floor_to_pixel, calib_pixels, intrinsics, load_yaml, mount_from_vehicle, obstacle_faces, render)
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+REPO = os.path.dirname(os.path.dirname(HERE))
 W, H = 1920, 1080
 MAP_BOX = (0, 110, 1280, 1080)             # x0, y0, x1, y1
 CAM_BOX = (1290, 150, 1910, 538)           # 1920x1200 영상을 같은 비율로

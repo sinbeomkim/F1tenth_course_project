@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from f1_localization.vesc_odom_node import integrate, speed_from_erpm, steering_from_servo
+from f1_odometry.vesc_odom_node import integrate, speed_from_erpm, steering_from_servo
 
 # 11-26 vesc.yaml 값
 ERPM_GAIN = -5583.0

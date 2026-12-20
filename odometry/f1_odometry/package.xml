@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>f1_localization</name>
+  <name>f1_odometry</name>
   <version>0.1.0</version>
   <description>VESC odometry with separate left/right steering gains (vesc_odom_node)</description>
   <maintainer email="2026-ai-boot-camp@example.com">2026 AI Boot Camp</maintainer>

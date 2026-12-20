@@ -1,33 +1,15 @@
-# VESC 드라이버(f1tenth_stack) 설정. 이 차의 조향·속도·odom 보정값은 이 파일이 원본이다.
-# 실행: f110 vesc_config:=$HOME/F1tenth_course_project/bringup/f1_bringup/config/vesc.yaml (빌드 필요 없음)
-# 옵션 없이 f110을 띄우면 f1tenth_system 설치본(다른 값)을 쓴다. 설치본은 고치지 않는다.
-# 값을 바꾸면 docs/calibration.md 1.9 기록표도 같이 고쳐 커밋한다. 형식은 f1tenth_system f1tenth_stack/config/vesc.yaml과 같다.
+# VESC 드라이버(f1tenth_stack) 설정. 이 차의 조향·속도·odom 보정값 원본 (car.launch.py가 vesc_config로 전달).
+# 형식은 f1tenth_system f1tenth_stack/config/vesc.yaml과 같음. 보정 과정과 측정 기록은 docs/calibration.md 1장.
 /**:
-  # general parameters shared by all vesc-related nodes
   ros__parameters:
-    # erpm (electrical rpm) = speed_to_erpm_gain * speed (meters / second) + speed_to_erpm_offset
-    # 부호: 2026-11-22 3단계 받침대에서 +speed에 바퀴 앞으로 돎.
-    # 크기: 2026-11-22 5단계 (시연 모터, 4614에서 speed 1.5): 줄자 5.11 m, odom 6.866 m → 4614 × 6.866 / 5.11 = 6200. 검증 주행 전
-    # 2026-11-26 +speed에 바닥에서 뒤로 감 (사용자 확인) → 부호만 바꿈. 모터 배선·VESC 설정이 바뀌었는지 확인 필요
-    # 2026-11-26 10단계 왼쪽 0.2 한 바퀴 (지름 2.94 m, 둘레 9.24 m)에서 odom 거리 8.32 m → 6200 × 8.32 / 9.24 = 5583. 크기만 바꿈
-    # 2026-11-29 VESC Invert Motor Direction True → False (팀 규칙: VESC invert는 안 쓴다, docs/calibration.md 1.11)
-    # → 부호를 다시 +로. 받침대에서 +speed에 바퀴 앞으로 도는 것 확인 (사용자)
+    # erpm = speed_to_erpm_gain * speed [m/s] + speed_to_erpm_offset. 원 주행 odom 거리로 보정
     speed_to_erpm_gain: 5583.0
     speed_to_erpm_offset: 0.0
 
-    # servo value (0 to 1) =  steering_angle_to_servo_gain * steering angle (radians) + steering_angle_to_servo_offset
-    # 확인 필요: 출처 기록 없음 (출고값 -1.2135). 8단계에서 왼쪽·오른쪽 gain 평균으로 정한다.
-    # 2026-11-23 7단계 오른쪽만: 차 중심 원 지름 2.23 m → δ_right 0.2857 rad → 오른쪽 gain -1.425 (-1.41과 1%). 왼쪽 원 전이라 -1.41 유지
-    # 2026-11-24 7단계 왼쪽: 지름 1.91 m → δ_left 0.3315 rad → 왼쪽 gain -0.672. 좌우 53% 차이라 평균 안 넣고 -1.41 유지 (docs/calibration.md 1.10)
-    # 2026-11-26 저녁 원 다시 잼 (이전 값은 쓰지 않기로 함, gain -1.425일 때): 오른쪽 -0.2 → 서보 0.818, 지름 2.0 m → δ 0.3172 → gain -0.898.
-    # 왼쪽 0.1 → 서보 0.390, 지름 3.2 m → δ 0.2008 → gain -0.710. 좌우 23% 차이 (기준 10%)지만 평균을 넣음. 0.2 / -0.2 원 검증 전 (둘 다 예상 지름 3.22 m)
-    # 2026-11-26 8단계 검증 원으로 다시 계산: 왼쪽 0.2 지름 2.94 m → -0.737, 오른쪽 -0.2 지름 3.35 m → -0.838 → 평균 -0.788 (좌우 각 약 6% 오차)
-    # 2026-11-26 10단계 오른쪽 한 바퀴 (odom 414.8°)까지 넣어 좌우 gain을 다시 봄: 왼쪽 약 -0.72, 오른쪽 약 -0.88 (아래 vesc_odom).
-    # 명령에는 gain을 하나만 쓸 수 있어서 둘의 평균 -0.80. 좌우 명령 조향각이 각각 약 10% 틀린다 (왼쪽은 더, 오른쪽은 덜 꺾임)
+    # servo (0~1) = steering_angle_to_servo_gain * steering_angle [rad] + steering_angle_to_servo_offset
+    # 이 차는 같은 서보 이동에 왼쪽이 더 꺾임 (odom gain 왼쪽 -0.72, 오른쪽 -0.88). 명령 gain은 하나라 평균 사용
     steering_angle_to_servo_gain: -0.80
-    # 2026-11-17 찾음. 2026-11-22 0.53485에서 3 m 직진 왼쪽 3.7, 7.4 cm, 5 m에서 오른쪽 22.5 cm.
-    # 2026-11-23 0.53485에서 3 m 오른쪽 6 cm (기준 안이지만 더 곧게) → 0.002 내림. 0.53285에서 5 m 직진 왼쪽 6 cm (기준 안, 1회)
-    steering_angle_to_servo_offset: 0.53285
+    steering_angle_to_servo_offset: 0.53285   # 직진 서보 값 (5 m 직진 옆 오차 10 cm 이내)
 
     port: /dev/sensors/vesc
     duty_cycle_min: 0.0
@@ -40,32 +22,17 @@
     speed_max: 23250.0
     position_min: 0.0
     position_max: 0.0
-    # gain이 음수라 servo_min이 왼쪽 끝. 2026-11-23 6단계 (받침대, 서보 직접 명령 0.01씩): 기계적 끝 왼쪽 0.29, 오른쪽 0.96 → 0.02씩 안쪽
-    # 2026-11-26 좌우 최대 조향을 같게, 기계적 끝에서 여유를 둔다: 오른쪽은 끝 0.96에서 0.02 안쪽 0.94 (11-23 실측 지름 2.23 m, δ 0.2857 rad),
-    # 왼쪽은 같은 δ가 되게 0.53285 - 0.672 × 0.2857 = 0.341 (끝 0.29에서 0.05 안쪽, 예상 지름 2.23 m). 바닥 원 검증 전
-    # 2026-12-05 받침대 재측정 (VESC 단독, 0.01씩): 왼쪽 0.14까지 소리 없음 (0.15와 같은 각도), 0.13에서 웅 → 끝 0.14, 0.02 안쪽 0.16.
-    # 11-23의 "왼쪽 끝 0.29"는 지금 차와 맞지 않는다. 오른쪽 0.94는 그대로 확인
+    # 서보 범위 = 조향 한계. gain이 음수라 servo_min이 왼쪽 끝. 기계적 끝(왼쪽 0.14, 오른쪽 0.96)에서 0.02 안쪽
     servo_min: 0.16
     servo_max: 0.94
-
-# No longer needed, all parameters are shared
-# ackermann_to_vesc_node:
-#   ros__parameters:
 
 vesc_to_odom_node:
   ros__parameters:
     odom_frame: odom
     base_frame: base_link
-    # 2026-11-26 끔. 이 노드는 odom 속도 부호가 반대이고 조향 gain이 하나뿐이라, TF odom → base_link는
-    # 코스 저장소의 vesc_odom 노드가 낸다 (localization/f1_localization/vesc_odom_node.py). 이 노드의 /odom은 쓰지 않는다
-    publish_tf: false
+    publish_tf: false     # TF odom → base_link는 vesc_odom_node가 발행 (이 노드의 /odom은 미사용)
     use_servo_cmd_to_calc_angular_velocity: true
-    # 2026-11-22 줄자 실측: 왼쪽 323.5 mm, 오른쪽 325.0 mm 평균 (docs/calibration.md 1단계). vehicle.yaml wheelbase_m과 같게 둔다
-    wheelbase: 0.324
-
-# No longer needed, all parameters are shared
-# vesc_driver:
-#   ros__parameters:
+    wheelbase: 0.324      # vehicle.yaml wheelbase_m과 같은 값
 
 throttle_interpolator:
   ros__parameters:
@@ -73,20 +40,15 @@ throttle_interpolator:
     rpm_output_topic: commands/motor/speed
     servo_input_topic: commands/servo/unsmoothed_position
     servo_output_topic: commands/servo/position
+    max_acceleration: 2.5         # [m/s^2]
+    throttle_smoother_rate: 75.0  # [Hz]
+    max_servo_speed: 3.2          # [rad/s]
+    servo_smoother_rate: 75.0     # [Hz]
 
-    # servo smoother - limits acceleration and smooths anything above limit
-    max_acceleration: 2.5 # meters/second^2
-    throttle_smoother_rate: 75.0 # messages/sec
-    # servo smoother - limits rotation speed and smooths anything above limit
-    max_servo_speed: 3.2 # radians/second
-    servo_smoother_rate: 75.0 # messages/sec
-
-# 코스 저장소 odom 노드 (localization/f1_localization/vesc_odom_node.py). /odom_corrected와 TF odom → base_link를 낸다.
-# speed_to_erpm_gain·offset, steering_angle_to_servo_offset은 위 /**에서 같이 읽는다
+# vesc_odom_node (odometry/f1_odometry). speed_to_erpm_gain·offset, steering_angle_to_servo_offset은 위 /**에서 읽음
 vesc_odom:
   ros__parameters:
-    # 2026-11-26 좌우 따로: 원 지름 (8단계 0.2 원 2.94 m, 0.1 원 3.2 m / -0.2 원 2.0 m, 3.35 m)과 10단계 한 바퀴 odom에서 계산
-    steering_gain_left: -0.72
+    steering_gain_left: -0.72     # 좌우 원 주행 한 바퀴 odom 회전량으로 구한 값
     steering_gain_right: -0.88
     wheelbase: 0.324
     odom_topic: /odom_corrected

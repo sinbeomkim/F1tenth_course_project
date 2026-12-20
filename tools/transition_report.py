@@ -3,7 +3,7 @@
 실차 bag에서 라이다 → 카메라 구간 전환을 통과마다 뽑아 본다 (판단 drive_selector).
 
     source ~/f1tenth_ws/install/setup.bash          # ackermann_msgs 등 메시지 타입
-    python3 ~/F1tenth_course_project/planning/f1_planning/tools/transition_report.py ~/bags/lane_1204_*_A_1
+    python3 ~/F1tenth_course_project/tools/transition_report.py ~/bags/lane_1204_*_A_1
     python3 .../transition_report.py <bag>... --plot ~/transition.png     # 통과마다 시간 그래프
     python3 .../transition_report.py <bag> --set wall_far_m=1.5           # 설정을 바꾸면 어땠을지
 
@@ -30,10 +30,10 @@ import numpy as np
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))          # 같은 커밋의 f1_planning (설치본이 옛 코드여도)
+sys.path.insert(0, os.path.join(HERE, '..', 'planning', 'f1_planning'))   # 같은 커밋의 f1_planning (설치본이 옛 코드여도)
 from f1_planning.drive_selector_node import PARAMS, section_step, walls_beside  # noqa: E402
 
-REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+REPO = os.path.abspath(os.path.join(HERE, '..'))
 SELECTOR_YAML = os.path.join(REPO, 'planning', 'f1_planning', 'config', 'drive_selector.yaml')
 LANE_FOLLOW_YAML = os.path.join(REPO, 'control', 'f1_control', 'config', 'lane_follow.yaml')
 BEFORE_S, AFTER_S = 5.0, 3.0
